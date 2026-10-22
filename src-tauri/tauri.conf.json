@@ -37,6 +37,9 @@
     "targets": "all",
     "category": "Utility",
     "copyright": "MIT",
+    "macOS": {
+      "minimumSystemVersion": "14.0"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
