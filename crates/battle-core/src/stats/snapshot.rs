@@ -19,6 +19,9 @@ pub struct Snapshot {
     pub exp_gained: u64,
     pub exp_per_min: f64,
     pub exp_per_min_recent: f64,
+    /// `exp_per_min` as a percent of the current level's max EXP; `None` until
+    /// that max is known.
+    pub pct_per_min: Option<f64>,
     pub meso_gained: u64,
     pub meso_per_min: f64,
     pub meso_per_min_recent: f64,

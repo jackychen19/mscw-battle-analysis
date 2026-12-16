@@ -13,6 +13,8 @@ export interface Snapshot {
   expGained: number;
   expPerMin: number;
   expPerMinRecent: number;
+  /** Percent of the current level per minute; null until its max EXP is known. */
+  pctPerMin: number | null;
   mesoGained: number;
   mesoPerMin: number;
   mesoPerMinRecent: number;

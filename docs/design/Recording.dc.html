@@ -14,7 +14,7 @@ body{margin:0}
 a{color:#ffd23f}a:hover{color:#ffe27a}
 </style>
 </helmet>
-<div style="width: 360px; height: 420px; box-sizing: border-box; padding: 30px; background: #33402f; display: flex; align-items: flex-start; justify-content: center; font-family: Nunito, system-ui, sans-serif">
+<div style="width: 360px; height: 444px; box-sizing: border-box; padding: 30px; background: #33402f; display: flex; align-items: flex-start; justify-content: center; font-family: Nunito, system-ui, sans-serif">
 <div style="width: 300px; box-sizing: border-box; padding: 10px; border-radius: 12px; background: #2b3139; border: 2px solid #8c939c; box-shadow: inset 0 0 0 1px #4d555f, 0 6px 18px rgba(0,0,0,0.45); display: flex; flex-direction: column; gap: 10px">
 <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 0 4px">
 <div style="display: flex; align-items: center; gap: 8px">
@@ -30,9 +30,10 @@ a{color:#ffd23f}a:hover{color:#ffe27a}
 <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 700; color: #a9b0b8"><span>LIVE</span><span>Lv. 59 · 35.12%</span></div>
 <div style="height: 6px; border-radius: 3px; background: #3a414a; overflow: hidden"><div style="width: 35%; height: 6px; background: #b8e04a"></div></div>
 <div style="height: 4px"></div>
-<div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; color: #f2f2f2"><span>Battle Duration</span><span style="color: {{accent}}">00:04:27</span></div>
+<div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; color: #f2f2f2"><span>Duration</span><span style="color: {{accent}}">00:04:27</span></div>
 <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; color: #f2f2f2"><span>EXP Acquired</span><span style="color: {{accent}}">11,708</span></div>
 <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: #c4cad1; padding-left: 10px"><span>per min</span><span>2,631 / min</span></div>
+<div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: #c4cad1; padding-left: 10px"><span>% per min</span><span>0.23% / min</span></div>
 <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; color: #f2f2f2"><span>Mesos Acquired</span><span style="color: {{accent}}">5,962</span></div>
 <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: #c4cad1; padding-left: 10px"><span>per min</span><span>1,340 / min</span></div>
 <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 700; color: #f2f2f2"><span>Next Level</span><span style="color: {{accent}}">~1h 37m</span></div>
@@ -47,7 +48,7 @@ Stop</button>
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#ffd23f","options":["#ffd23f","#ffb84a","#9fe0ff"]},"$preview":{"width":360,"height":420}}'>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#ffd23f","options":["#ffd23f","#ffb84a","#9fe0ff"]},"$preview":{"width":360,"height":444}}'>
 class Component extends DCLogic {
 renderVals() {
 return { accent: this.props.accent ?? '#ffd23f' };

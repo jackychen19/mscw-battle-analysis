@@ -237,8 +237,11 @@ impl Session {
             self.rolling.rates_per_min(duration_ms, self.exp_gained, self.meso_gained);
         let exp_per_min = per_min(self.exp_gained, duration_ms);
         let current = self.last_reading;
-        let next_level_ms = current.and_then(|r| {
-            let max = self.estimator.max_for(r.level)?;
+        let current_max = current.and_then(|r| self.estimator.max_for(r.level));
+        let pct_per_min = current_max
+            .filter(|max| max.value > 0)
+            .map(|max| exp_per_min / max.value as f64 * 100.0);
+        let next_level_ms = current.zip(current_max).and_then(|(r, max)| {
             let rate = if duration_ms >= self.rolling.window_ms() { exp_recent } else { exp_per_min };
             (rate > 0.0).then(|| (max.value.saturating_sub(r.exp) as f64 / rate * 60_000.0) as u64)
         });
@@ -254,6 +257,7 @@ impl Session {
             exp_gained: self.exp_gained,
             exp_per_min,
             exp_per_min_recent: exp_recent,
+            pct_per_min,
             meso_gained: self.meso_gained,
             meso_per_min: per_min(self.meso_gained, duration_ms),
             meso_per_min_recent: meso_recent,

@@ -191,3 +191,36 @@ fn rolling_rate_tracks_last_five_minutes() {
     let eta = s.next_level_ms.unwrap() as f64;
     assert!((eta - remaining / s.exp_per_min_recent * 60_000.0).abs() < 1.0);
 }
+
+#[test]
+fn pct_per_min_is_the_session_rate_over_the_level_max() {
+    let mut sim = Sim::with_table(table_with(59, MAX59));
+    sim.cmd(Command::Start);
+    sim.exp(59, 440_834, pct(440_834, MAX59));
+    sim.advance(2 * MIN);
+    sim.exp(59, 444_834, pct(444_834, MAX59));
+    let s = sim.snap();
+    let expected = s.exp_per_min / MAX59 as f64 * 100.0;
+    assert!(expected > 0.0);
+    assert!((s.pct_per_min.unwrap() - expected).abs() < 1e-9);
+}
+
+#[test]
+fn pct_per_min_uses_the_new_level_after_a_level_up() {
+    let mut sim = Sim::with_table(vec![1_000, 4_000]);
+    sim.cmd(Command::Start);
+    sim.exp(1, 900, 9_000);
+    sim.exp(2, 100, 250);
+    let s = sim.snap();
+    assert_eq!(s.exp_gained, 200);
+    assert!((s.pct_per_min.unwrap() - s.exp_per_min / 4_000.0 * 100.0).abs() < 1e-9);
+}
+
+#[test]
+fn pct_per_min_is_unknown_without_a_level_max() {
+    let mut sim = Sim::new();
+    assert_eq!(sim.snap().pct_per_min, None);
+    sim.cmd(Command::Start);
+    sim.exp(59, 0, 0); // 0% says nothing about the max
+    assert_eq!(sim.snap().pct_per_min, None);
+}

@@ -55,7 +55,7 @@ Pure Rust, no I/O, no clock (timestamps are passed in), heavily unit tested. Liv
 - **Level down:** treat as a misread and ignore.
 - **Mesos:** count each new notification line exactly once. Each frame, read the stack as an ordered list of lines and align it with the previous frame's list (find the upward shift). Only lines new at the bottom are counted. Two identical consecutive lines (`+15`, `+15`) must count twice. **Decided:** a line can only fade, never brighten, so a brighter match means a different line. Lines already on screen when recording starts or resumes are not counted. **Decided (from grinding-01):** reads are too noisy to require two identical whole stacks (one kill adds 2–4 lines at once, the top line over map art is often lost). The stack is anchored at the bottom, each line is tracked across frames, and a meso line counts once two consecutive reads agree on its amount.
 - **Pause:** **Decided:** EXP and mesos gained while paused are not counted; resuming re-baselines.
-- **Outputs:** battle duration (excluding paused time), EXP acquired, EXP/min, mesos acquired, mesos/min, time to next level (remaining EXP ÷ current rate), and a rolling last-5-minute rate. **Decided:** time to next level uses the rolling rate once 5 minutes have passed, the session rate before that.
+- **Outputs:** battle duration (excluding paused time), EXP acquired, EXP/min, percent of the current level per minute (EXP/min ÷ the current level's max EXP), mesos acquired, mesos/min, time to next level (remaining EXP ÷ current rate), and a rolling last-5-minute rate. **Decided:** time to next level uses the rolling rate once 5 minutes have passed, the session rate before that.
 - **States:** Idle → Recording ⇄ Paused → Stopped (results frozen) → Start New resets. **Decided:** "Start New Session" resets and starts recording in one click. Idle shows the previous session's results.
 
 ## 7. UI
@@ -64,7 +64,7 @@ One compact panel, ~300px wide. **The mockups in `docs/design/*.dc.html` are the
 
 - **Panel:** dark slate `#2b3139`, 2px `#8c939c` border, 12px radius, subtle drop shadow. Font: Nunito (bold/black weights), bundled locally.
 - **Header:** `BATTLE ANALYSIS` in white, heavy weight. Small square buttons: `?` (gray), settings/calibration gear (green `#6fa52e`, Idle only per the mockups), close `×` (orange `#e07a24`).
-- **Stats box:** darker inset `#1c2127`. The top line shows level and percent with a thin green progress bar. Rows: Battle Duration, EXP Acquired (with a "per min" sub-row), Mesos Acquired (with a "per min" sub-row), Next Level. Labels white, main values yellow `#ffd23f`, sub-rows muted gray.
+- **Stats box:** darker inset `#1c2127`. The top line shows level and percent with a thin green progress bar. Rows: Duration, EXP Acquired (with "per min" and "% per min" sub-rows), Mesos Acquired (with a "per min" sub-row), Next Level. Labels white, main values yellow `#ffd23f`, sub-rows muted gray.
 
 | State | Mockup | Specifics |
 | --- | --- | --- |

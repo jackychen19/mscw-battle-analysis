@@ -29,9 +29,10 @@ export function StatsBox({ snap, caption, placeholder = false }: { snap: Snapsho
       <div className="progress-gap" />
 
       <dl className="rows">
-        <Row label="Battle Duration" value={dash(formatDuration(snap.durationMs))} />
+        <Row label="Duration" value={dash(formatDuration(snap.durationMs))} />
         <Row label="EXP Acquired" value={dash(formatInt(snap.expGained))} flag={snap.expApproximate ? "≈" : undefined} />
         <Row sub label="per min" value={dash(`${formatInt(snap.expPerMin)} / min`)} />
+        <Row sub label="% per min" value={snap.pctPerMin === null ? "—" : dash(`${snap.pctPerMin.toFixed(2)}% / min`)} />
         {SHOW_MESOS && (
           <>
             <Row label="Mesos Acquired" value={dash(formatInt(snap.mesoGained))} flag={snap.mesoPossibleUndercount ? "≥" : undefined} />
