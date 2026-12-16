@@ -143,6 +143,22 @@ pub trait FrameSource {
     fn capture_region(&mut self, region: RectPt) -> Result<Frame, CaptureError>;
 }
 
+/// A line of text found in a frame, with its box in the frame's pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextBox {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// The OS's own text recognition, for text in ordinary fonts (map names).
+/// Must work offline. May be slow, the first call above all.
+pub trait TextReader {
+    fn read_text(&mut self, frame: &Frame) -> Result<Vec<TextBox>, String>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3,21 +3,16 @@
 
 use serde::Serialize;
 
-use crate::stats::ExpReading;
+use crate::stats::{ExpReading, MapName, MapStay};
 
 /// Sessions with less active time than this are listed but don't count toward
 /// any rate: a few lucky or idle minutes say little about an hour.
 pub const MIN_RATED_MS: u64 = 5 * 60_000;
 
-const HOUR_MS: f64 = 3_600_000.0;
+/// Time on a map below this is passing through: not listed under that map.
+pub const MIN_STAY_MS: u64 = 60_000;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct MapName {
-    /// The minimap's first line, e.g. `Kerning City Subway`.
-    pub area: String,
-    /// Its second line, e.g. `Transfer Area`.
-    pub name: String,
-}
+const HOUR_MS: f64 = 3_600_000.0;
 
 /// One session in the list.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -32,14 +27,43 @@ pub struct Entry {
     /// Percent of a level gained; `None` if the readings can't tell.
     pub pct_gained: Option<f64>,
     pub approximate: bool,
-    /// `None` when the map wasn't recorded.
+    /// Where most of the time went; `None` when that wasn't recorded.
     pub map: Option<MapName>,
+    /// The time and EXP per map. Empty for sessions from before maps were read.
+    #[serde(skip)]
+    pub stays: Vec<MapStay>,
 }
 
 impl Entry {
     fn rated(&self) -> bool {
         self.active_ms >= MIN_RATED_MS
     }
+
+    /// The session as each of its maps saw it: that map's time and EXP, and
+    /// the percent in proportion to the EXP.
+    fn per_map(&self) -> Vec<Entry> {
+        if self.stays.is_empty() {
+            return vec![self.clone()];
+        }
+        let share = |exp: u64| if self.exp_gained == 0 { 0.0 } else { exp as f64 / self.exp_gained as f64 };
+        self.stays
+            .iter()
+            .filter(|s| s.active_ms >= MIN_STAY_MS)
+            .map(|s| Entry {
+                active_ms: s.active_ms,
+                exp_gained: s.exp_gained,
+                pct_gained: self.pct_gained.map(|p| p * share(s.exp_gained)),
+                map: s.map.clone(),
+                stays: Vec::new(),
+                ..*self
+            })
+            .collect()
+    }
+}
+
+/// The map a session spent the most time on.
+pub fn main_map(stays: &[MapStay]) -> Option<MapName> {
+    stays.iter().max_by_key(|s| s.active_ms)?.map.clone()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -93,10 +117,10 @@ pub fn pct_gained(start: ExpReading, end: ExpReading, exp_gained: u64) -> Option
 
 pub fn summarize(entries: Vec<Entry>) -> History {
     let mut maps: Vec<(Option<MapName>, Vec<Entry>)> = Vec::new();
-    for e in &entries {
+    for e in entries.iter().flat_map(Entry::per_map) {
         match maps.iter_mut().find(|(map, _)| *map == e.map) {
-            Some((_, list)) => list.push(e.clone()),
-            None => maps.push((e.map.clone(), vec![e.clone()])),
+            Some((_, list)) => list.push(e),
+            None => maps.push((e.map.clone(), vec![e])),
         }
     }
     let mut maps: Vec<Group> = maps.into_iter().map(|(map, list)| group(map, list)).collect();
@@ -150,6 +174,7 @@ mod tests {
             pct_gained: Some(exp_gained as f64 / 1_000.0),
             approximate: false,
             map: map.map(|name| MapName { area: "Area".into(), name: name.into() }),
+            stays: Vec::new(),
         }
     }
 
@@ -203,6 +228,26 @@ mod tests {
         assert_eq!(names, vec![Some("fast"), Some("slow"), Some("short"), None]);
         assert_eq!(h.maps[1].sessions.len(), 2);
         assert_eq!(h.all.sessions.len(), 5);
+    }
+
+    #[test]
+    fn a_session_is_split_between_its_maps() {
+        let stay = |name: &str, minutes: u64, exp_gained| MapStay {
+            map: Some(MapName { area: "Area".into(), name: name.into() }),
+            active_ms: minutes * MIN,
+            exp_gained,
+        };
+        let mut e = entry(1, 16, 10_000, None);
+        e.stays = vec![stay("hunt", 10, 9_000), stay("town", 5, 1_000), stay("passed", 0, 0)];
+        e.map = main_map(&e.stays);
+        let h = summarize(vec![e]);
+        assert_eq!(h.maps.len(), 2, "passing through isn't listed");
+        close(h.maps[0].exp_per_hour, 54_000.0);
+        close(h.maps[0].pct_per_hour, 54.0);
+        close(h.maps[1].exp_per_hour, 12_000.0);
+        // The whole session stays one row overall, under its main map.
+        assert_eq!((h.all.sessions.len(), h.all.rated_ms), (1, 16 * MIN));
+        assert_eq!(h.all.sessions[0].entry.map.as_ref().unwrap().name, "hunt");
     }
 
     #[test]

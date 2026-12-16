@@ -83,3 +83,36 @@ fn reset_clears_the_record() {
     sim.cmd(Command::Reset);
     assert_eq!(sim.session.record(), None);
 }
+
+#[test]
+fn record_splits_the_session_between_maps() {
+    let map = |name: &str| Some(MapName { area: "Area".into(), name: name.into() });
+    let mut sim = Sim::new();
+    sim.cmd(Command::Start);
+    for name in ["hunt", "hunt"] {
+        sim.session.observe(sim.t, Observation::Map(map(name)));
+        sim.advance(3 * SEC);
+    }
+    sim.exp(10, 1_000, 5_000);
+    sim.exp(10, 1_100, 5_500);
+    sim.session.observe(sim.t, Observation::Map(map("hunt")));
+    // Walks to town while paused: neither map gets the pause.
+    sim.cmd(Command::Pause);
+    sim.advance(MIN);
+    sim.cmd(Command::Resume);
+    for _ in 0..2 {
+        sim.advance(3 * SEC);
+        sim.session.observe(sim.t, Observation::Map(map("town")));
+    }
+    sim.cmd(Command::Stop);
+    let r = sim.session.record().unwrap();
+    let stays: Vec<_> = r.maps.iter().map(|s| (s.map.clone(), s.active_ms, s.exp_gained)).collect();
+    assert_eq!(stays, vec![(map("hunt"), 8 * SEC, 100), (map("town"), 6 * SEC, 0)]);
+    assert_eq!(r.maps.iter().map(|s| s.active_ms).sum::<u64>(), r.active_ms);
+
+    sim.cmd(Command::Reset);
+    sim.cmd(Command::Start);
+    sim.exp(10, 1_000, 5_000);
+    sim.cmd(Command::Stop);
+    assert_eq!(sim.session.record().unwrap().maps[0].map, None, "a new session starts with no map");
+}

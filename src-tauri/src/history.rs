@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use battle_core::history::{pct_gained, Entry};
-use battle_core::stats::{ExpReading, SessionRecord};
+use battle_core::history::{main_map, pct_gained, Entry};
+use battle_core::stats::{ExpReading, MapStay, SessionRecord};
 use serde::{Deserialize, Serialize};
 
 /// Sessions shorter than this (active time) aren't saved: accidental starts.
@@ -31,6 +31,9 @@ pub struct SavedSession {
     pub level_ups: Vec<SavedLevelUp>,
     pub exp_by_minute: Vec<u64>,
     pub exp_approximate: bool,
+    /// Missing from sessions saved before maps were read.
+    #[serde(default)]
+    pub maps: Vec<MapStay>,
     pub meso_gained: Option<u64>,
 }
 
@@ -61,6 +64,7 @@ impl SavedSession {
                 .collect(),
             exp_by_minute: r.exp_by_minute,
             exp_approximate: r.exp_approximate,
+            maps: r.maps,
             // Meso tracking is on hold: not measured, rather than zero.
             meso_gained: None,
         }
@@ -107,7 +111,8 @@ impl From<SavedSession> for Entry {
             level: s.end.level,
             pct_gained: pct_gained(s.start, s.end, s.exp_gained),
             approximate: s.exp_approximate,
-            map: None, // not recorded yet
+            map: main_map(&s.maps),
+            stays: s.maps,
         }
     }
 }
@@ -132,6 +137,7 @@ mod tests {
             level_ups: vec![LevelUp { at_ms: 31_000, active_ms: 30_000, to_level: 11 }],
             exp_by_minute: vec![650],
             exp_approximate: false,
+            maps: Vec::new(),
             meso_gained: Some(0),
         };
         let saved = SavedSession::new(r, |t| 1_760_000_000_000 + t);
@@ -159,6 +165,7 @@ mod tests {
             level_ups: Vec::new(),
             exp_by_minute: Vec::new(),
             exp_approximate: false,
+            maps: Vec::new(),
             meso_gained: None,
         };
         // A minute paused doesn't count toward the 10 s.
@@ -182,14 +189,21 @@ mod tests {
             level_ups: Vec::new(),
             exp_by_minute: vec![500; 10],
             exp_approximate: false,
+            maps: Vec::new(),
             meso_gained: None,
         };
         save(&dir, &saved).unwrap();
         std::fs::write(dir.join("sessions/broken.json"), "{").unwrap();
+        // Saved before maps were recorded: no `maps` field.
+        let mut old = serde_json::to_value(&saved).unwrap();
+        old.as_object_mut().unwrap().remove("maps");
+        old["startedAt"] = 1.into();
+        std::fs::write(dir.join("sessions/1.json"), old.to_string()).unwrap();
         let loaded = load(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
-        let entries: Vec<Entry> = loaded.unwrap().into_iter().map(Entry::from).collect();
-        assert_eq!(entries.len(), 1);
+        let mut entries: Vec<Entry> = loaded.unwrap().into_iter().map(Entry::from).collect();
+        entries.sort_by_key(|e| std::cmp::Reverse(e.started_at));
+        assert_eq!(entries.len(), 2);
         assert_eq!((entries[0].started_at, entries[0].exp_gained, entries[0].level), (1_760_000_000_000, 5_000, 30));
         assert!((entries[0].pct_gained.unwrap() - 5.0).abs() < 1e-9);
     }

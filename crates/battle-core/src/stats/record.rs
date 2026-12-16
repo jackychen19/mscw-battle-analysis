@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::map_track::MapStay;
 use super::reading::ExpReading;
 
 pub const RECORD_VERSION: u32 = 1;
@@ -26,6 +27,8 @@ pub struct SessionRecord {
     pub exp_by_minute: Vec<u64>,
     /// Some level-up gain was estimated (a level's max EXP was unknown).
     pub exp_approximate: bool,
+    /// Active time and EXP per map; adds up to the totals above.
+    pub maps: Vec<MapStay>,
     /// `None` while meso tracking is on hold.
     pub meso_gained: Option<u64>,
 }

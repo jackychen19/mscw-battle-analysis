@@ -4,6 +4,7 @@
 mod engine;
 mod filter;
 mod level;
+mod map_track;
 mod meso_track;
 mod reading;
 mod record;
@@ -16,6 +17,7 @@ mod tests;
 pub use engine::{Command, Observation, Session, SessionConfig, SessionState, TransitionError};
 pub use filter::ReadingFilter;
 pub use level::{LevelTable, MaxEstimator, MaxExp};
+pub use map_track::{MapName, MapStay, MapTracker};
 pub use meso_track::{DEFAULT_FRESHNESS_TOLERANCE, MesoTracker, Update};
 pub use reading::{ExpReading, Line, LineKind};
 pub use record::{LevelUp, RECORD_VERSION, SessionRecord};

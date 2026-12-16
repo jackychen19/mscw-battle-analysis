@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::filter::ReadingFilter;
 use super::level::{LevelTable, MaxEstimator};
+use super::map_track::{MapName, MapTracker};
 use super::meso_track::{DEFAULT_FRESHNESS_TOLERANCE, MesoTracker};
 use super::reading::{ExpReading, Line};
 use super::record::{LevelUp, RECORD_VERSION, SessionRecord};
@@ -34,6 +35,9 @@ pub enum Observation {
     Exp(ExpReading),
     /// Notification stack, top → bottom.
     Stack(Vec<Line>),
+    /// The map the minimap shows, if it can be read. Read less often than the
+    /// rest.
+    Map(Option<MapName>),
     /// Menu, tooltip, loading screen… Skipped, never treated as zero.
     Unreadable,
 }
@@ -78,6 +82,7 @@ pub struct Session {
     estimator: MaxEstimator,
     exp_filter: ReadingFilter,
     meso_tracker: MesoTracker,
+    map_tracker: MapTracker,
 
     start_reading: Option<ExpReading>,
     last_reading: Option<ExpReading>,
@@ -112,6 +117,7 @@ impl Session {
             estimator: MaxEstimator::new(config.level_table),
             exp_filter: ReadingFilter::default(),
             meso_tracker: MesoTracker::new(config.freshness_tolerance),
+            map_tracker: MapTracker::default(),
             start_reading: None,
             last_reading: None,
             exp_needs_baseline: true,
@@ -195,6 +201,7 @@ impl Session {
                 self.meso_gained += update.meso;
                 self.meso_possible_undercount |= update.possible_overflow;
             }
+            Observation::Map(map) => self.map_tracker.feed(map, self.active_ms(t_ms), self.exp_gained),
             Observation::Unreadable => {}
         }
         self.rolling.record(self.active_ms(t_ms), self.exp_gained, self.meso_gained);
@@ -216,6 +223,7 @@ impl Session {
             level_ups: self.level_ups.clone(),
             exp_by_minute: self.exp_by_minute.clone(),
             exp_approximate: self.exp_approximate,
+            maps: self.map_tracker.finish(self.active_before_ms, self.exp_gained),
             meso_gained: Some(self.meso_gained),
         })
     }
