@@ -6,5 +6,6 @@
 
 pub mod calibration;
 pub mod capture;
+pub mod history;
 pub mod parse;
 pub mod stats;

@@ -4,6 +4,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use battle_core::calibration::{Missing, Regions, Sample};
 use battle_core::capture::{Frame, RectPt, WindowInfo};
+use battle_core::history::{summarize, Entry, History};
 use battle_core::stats::{Command, Session, SessionConfig, SessionState, Snapshot};
 use serde::Serialize;
 use tauri::ipc::Response;
@@ -157,6 +158,35 @@ pub fn session_command(state: State<'_, Mutex<AppState>>, command: &str) -> Resu
     Ok(app.view())
 }
 
+// ---- History window ----
+
+#[tauri::command]
+pub fn open_history(app: AppHandle) -> Result<(), String> {
+    open_window(&app, "history", "Battle Analysis: Session History", (860.0, 620.0))
+}
+
+#[tauri::command]
+pub fn get_history(state: State<'_, Mutex<AppState>>) -> Result<History, String> {
+    // Read the files without holding the session lock.
+    let dir = state.lock().unwrap().history_dir.clone().ok_or("history isn't ready yet")?;
+    let sessions = history::load(&dir)?;
+    Ok(summarize(sessions.into_iter().map(Entry::from).collect()))
+}
+
+/// Opens a normal window showing `label`'s page, or focuses it if it's open.
+fn open_window(app: &AppHandle, label: &str, title: &str, (width, height): (f64, f64)) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window(label) {
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title(title)
+        .inner_size(width, height)
+        .min_inner_size(640.0, 480.0)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 // ---- Calibration window ----
 
 #[derive(Serialize)]
@@ -172,16 +202,7 @@ pub struct SetupStatus {
 
 #[tauri::command]
 pub fn open_calibration(app: AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window("calibrate") {
-        return w.set_focus().map_err(|e| e.to_string());
-    }
-    WebviewWindowBuilder::new(&app, "calibrate", WebviewUrl::App("index.html".into()))
-        .title("Battle Analysis: Calibration")
-        .inner_size(960.0, 720.0)
-        .min_inner_size(640.0, 480.0)
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    open_window(&app, "calibrate", "Battle Analysis: Calibration", (960.0, 720.0))
 }
 
 #[tauri::command]

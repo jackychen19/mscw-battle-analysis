@@ -1,10 +1,11 @@
 //! Session history: one small JSON file per finished session in the app's
-//! data dir (`sessions/<startedAt>.json`), for a future debrief view.
+//! data dir (`sessions/<startedAt>.json`), shown in the history window.
 
 use std::path::{Path, PathBuf};
 
+use battle_core::history::{pct_gained, Entry};
 use battle_core::stats::{ExpReading, SessionRecord};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Sessions shorter than this (active time) aren't saved: accidental starts.
 const MIN_ACTIVE_MS: u64 = 10_000;
@@ -16,7 +17,7 @@ pub fn worth_saving(r: &SessionRecord) -> bool {
 
 /// A [`SessionRecord`] with its clock times turned into wall-clock dates
 /// (Unix milliseconds, UTC; shown in local time when displayed).
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedSession {
     pub version: u32,
@@ -33,7 +34,7 @@ pub struct SavedSession {
     pub meso_gained: Option<u64>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedLevelUp {
     pub at: u64,
@@ -74,6 +75,41 @@ pub fn save(dir: &Path, session: &SavedSession) -> Result<PathBuf, String> {
     let json = serde_json::to_vec_pretty(session).map_err(|e| e.to_string())?;
     std::fs::write(&path, json).map_err(|e| e.to_string())?;
     Ok(path)
+}
+
+/// Every saved session, in no particular order. Files that can't be read are
+/// logged and skipped, so one bad file doesn't hide the rest.
+pub fn load(dir: &Path) -> Result<Vec<SavedSession>, String> {
+    let files = match std::fs::read_dir(dir.join("sessions")) {
+        Ok(files) => files,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut sessions = Vec::new();
+    for path in files.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "json")) {
+        let parsed = std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|json| serde_json::from_slice(&json).map_err(|e| e.to_string()));
+        match parsed {
+            Ok(session) => sessions.push(session),
+            Err(e) => eprintln!("[history] skipped {}: {e}", path.display()),
+        }
+    }
+    Ok(sessions)
+}
+
+impl From<SavedSession> for Entry {
+    fn from(s: SavedSession) -> Self {
+        Entry {
+            started_at: s.started_at,
+            active_ms: s.active_ms,
+            exp_gained: s.exp_gained,
+            level: s.end.level,
+            pct_gained: pct_gained(s.start, s.end, s.exp_gained),
+            approximate: s.exp_approximate,
+            map: None, // not recorded yet
+        }
+    }
 }
 
 #[cfg(test)]
@@ -128,5 +164,33 @@ mod tests {
         // A minute paused doesn't count toward the 10 s.
         assert!(!worth_saving(&r(9_999)));
         assert!(worth_saving(&r(10_000)));
+    }
+
+    #[test]
+    fn loads_what_it_saved_and_skips_bad_files() {
+        let dir = std::env::temp_dir().join(format!("battle-analysis-history-{}", std::process::id()));
+        assert!(load(&dir).unwrap().is_empty(), "no sessions folder yet");
+        let saved = SavedSession {
+            version: RECORD_VERSION,
+            started_at: 1_760_000_000_000,
+            stopped_at: 1_760_000_600_000,
+            active_ms: 600_000,
+            paused_ms: 0,
+            exp_gained: 5_000,
+            start: ExpReading::new(30, 50_000, 5_000),
+            end: ExpReading::new(30, 55_000, 5_500),
+            level_ups: Vec::new(),
+            exp_by_minute: vec![500; 10],
+            exp_approximate: false,
+            meso_gained: None,
+        };
+        save(&dir, &saved).unwrap();
+        std::fs::write(dir.join("sessions/broken.json"), "{").unwrap();
+        let loaded = load(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let entries: Vec<Entry> = loaded.unwrap().into_iter().map(Entry::from).collect();
+        assert_eq!(entries.len(), 1);
+        assert_eq!((entries[0].started_at, entries[0].exp_gained, entries[0].level), (1_760_000_000_000, 5_000, 30));
+        assert!((entries[0].pct_gained.unwrap() - 5.0).abs() < 1e-9);
     }
 }

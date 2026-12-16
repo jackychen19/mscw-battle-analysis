@@ -29,6 +29,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_view,
             commands::session_command,
+            commands::open_history,
+            commands::get_history,
             commands::open_calibration,
             commands::setup_status,
             commands::request_permission,
