@@ -1,5 +1,6 @@
 import { forwardRef } from "react";
 import type { SessionCommand, SessionState, View } from "../types";
+import { openHistory } from "../api";
 import { captureNotice } from "../format";
 import { ActionBar } from "./ActionBar";
 import { Header } from "./Header";
@@ -25,6 +26,11 @@ export const Panel = forwardRef<HTMLDivElement, { view: View; onCommand: (c: Ses
         <StatsBox snap={shown ?? snapshot} caption={caption} placeholder={shown === null} />
         <ActionBar state={state} canStart={view.canStart} onCommand={onCommand} />
         {state !== "recording" && !view.canStart && <div className="capture-notice">{captureNotice(view)}</div>}
+        {(state === "idle" || state === "stopped") && (
+          <button className="history-link" onClick={() => void openHistory()}>
+            Session history
+          </button>
+        )}
         {view.mock && (
           <div className="mock-badge" title="Numbers come from a synthetic feed, not the game">
             MOCK DATA

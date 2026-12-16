@@ -19,6 +19,21 @@ export function formatShortDuration(ms: number): string {
   return `${s}s`;
 }
 
+/** To the minute: `1h 2m`, `40m`, `< 1m`. */
+export function formatRoughDuration(ms: number): string {
+  const total = Math.round(ms / 60_000);
+  if (total < 1) return ms > 0 ? "< 1m" : "0m";
+  const h = Math.floor(total / 60);
+  return h > 0 ? `${h}h ${total % 60}m` : `${total}m`;
+}
+
+const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** Local time, e.g. `Dec 16, 2:31 PM`. */
+export function formatDate(unixMs: number): string {
+  return date.format(unixMs);
+}
+
 /** Estimated time, e.g. `~1h 41m`. */
 export function formatEta(ms: number | null): string {
   if (ms === null) return "—";

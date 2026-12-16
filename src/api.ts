@@ -1,5 +1,6 @@
-import type { Image, Permission, RectPt, Regions, Missing, Sample, SessionCommand, SetupStatus, View, WindowInfo } from "./types";
+import type { HistoryData, Image, Permission, RectPt, Regions, Missing, Sample, SessionCommand, SetupStatus, View, WindowInfo } from "./types";
 import { mockBackend, mockSetup } from "./mock/backend";
+import { mockHistory } from "./mock/history";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -53,7 +54,19 @@ const tauriSetup: Setup = {
 
 export const setup: Setup = inTauri ? tauriSetup : mockSetup;
 
-/** Label of the current window (`main` or `calibrate`); `?window=` in a plain browser. */
+export async function getHistory(): Promise<HistoryData> {
+  return inTauri ? invoke<HistoryData>("get_history") : mockHistory;
+}
+
+export async function openHistory(): Promise<void> {
+  if (!inTauri) {
+    window.open("?window=history", "_blank");
+    return;
+  }
+  await invoke("open_history");
+}
+
+/** Label of the current window (`main`, `calibrate` or `history`); `?window=` in a plain browser. */
 export async function windowLabel(): Promise<string> {
   if (!inTauri) return new URLSearchParams(window.location.search).get("window") ?? "main";
   const { getCurrentWindow } = await import("@tauri-apps/api/window");

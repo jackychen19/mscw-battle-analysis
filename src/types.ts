@@ -106,4 +106,39 @@ export interface Image {
   rgba: Uint8ClampedArray;
 }
 
+// Mirrors battle_core::history.
+
+export interface MapName {
+  area: string;
+  name: string;
+}
+
+export interface SessionRow {
+  /** Unix milliseconds. */
+  startedAt: number;
+  activeMs: number;
+  expGained: number;
+  level: number;
+  pctGained: number | null;
+  approximate: boolean;
+  /** Null when the map wasn't recorded. */
+  map: MapName | null;
+  /** Null for sessions too short to count toward a rate. */
+  expPerHour: number | null;
+}
+
+export interface SessionGroup {
+  map: MapName | null;
+  sessions: SessionRow[];
+  ratedCount: number;
+  ratedMs: number;
+  expPerHour: number | null;
+  pctPerHour: number | null;
+}
+
+export interface HistoryData {
+  all: SessionGroup;
+  maps: SessionGroup[];
+}
+
 export type SessionCommand = "start" | "pause" | "resume" | "stop" | "new";

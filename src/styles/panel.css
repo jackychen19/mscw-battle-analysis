@@ -247,6 +247,23 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+/* Not in the mockups: opens the session history window. */
+.history-link {
+  align-self: center;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--sub);
+  font: 800 12px var(--font);
+  cursor: pointer;
+}
+
+.history-link:hover {
+  color: var(--title);
+  text-decoration: underline;
+}
+
 /* ---------- footer ---------- */
 
 /* Not in the mockups: an amber variant of the header status pills. */

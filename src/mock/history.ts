@@ -1,0 +1,44 @@
+import type { HistoryData, MapName, SessionGroup, SessionRow } from "../types";
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+
+/** Made-up sessions for the browser mock; the real summary is battle_core::history. */
+function row(daysAgo: number, minutes: number, expGained: number, map: MapName | null): SessionRow {
+  const activeMs = minutes * MIN;
+  return {
+    startedAt: Date.now() - daysAgo * 24 * HOUR,
+    activeMs,
+    expGained,
+    level: 35,
+    pctGained: expGained / 1_743,
+    approximate: false,
+    map,
+    expPerHour: minutes < 5 ? null : (expGained / activeMs) * HOUR,
+  };
+}
+
+function group(map: MapName | null, sessions: SessionRow[]): SessionGroup {
+  const rated = sessions.filter((s) => s.expPerHour !== null);
+  const ratedMs = rated.reduce((sum, s) => sum + s.activeMs, 0);
+  const perHour = (total: number) => (ratedMs === 0 ? null : (total / ratedMs) * HOUR);
+  return {
+    map,
+    sessions,
+    ratedCount: rated.length,
+    ratedMs,
+    expPerHour: perHour(rated.reduce((sum, s) => sum + s.expGained, 0)),
+    pctPerHour: perHour(rated.reduce((sum, s) => sum + (s.pctGained ?? 0), 0)),
+  };
+}
+
+const transfer: MapName = { area: "Kerning City Subway", name: "Transfer Area" };
+const other: MapName = { area: "Sample area", name: "Sample map" };
+const a = [row(0.1, 16, 19_997, transfer), row(0.2, 2, 1_344, transfer), row(1, 12, 16_959, transfer)];
+const b = [row(1.5, 8, 8_909, other)];
+const none = [row(40, 11, 12_361, null), row(41, 5, 4_242, null)];
+
+export const mockHistory: HistoryData = {
+  all: group(null, [...a, ...b, ...none]),
+  maps: [group(transfer, a), group(other, b), group(null, none)],
+};

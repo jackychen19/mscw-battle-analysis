@@ -1,0 +1,160 @@
+/* Session history: a normal, opaque window like calibration. */
+
+html.history-window,
+html.history-window body {
+  background: var(--panel-bg);
+  overflow: hidden;
+}
+
+.history {
+  height: 100vh;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--label);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.history h1 {
+  margin: 0;
+  color: var(--title);
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.history-muted {
+  margin: 0;
+  color: var(--caption);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.history-cols {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(200px, 270px) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.history-box {
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--inset-bg);
+  border: 1px solid var(--inset-border);
+}
+
+.history-group {
+  width: 100%;
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--progress-track);
+  background: none;
+  color: inherit;
+  font: 700 14px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-group:hover { background: #252b32; }
+.history-group[aria-pressed="true"] { background: #343c46; }
+.history-group:focus-visible { outline-offset: -2px; }
+
+.history-group small {
+  color: var(--caption);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.history-value {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-details {
+  padding: 14px 16px;
+}
+
+.history-details h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 900;
+}
+
+.history-totals {
+  margin: 14px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+}
+
+.history-totals > div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.history-totals dt {
+  color: var(--caption);
+  font-size: 12px;
+}
+
+.history-totals dd {
+  margin: 0;
+  color: var(--accent);
+  font-size: 24px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.history table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.history th,
+.history td {
+  padding: 7px 0 7px 10px;
+  text-align: right;
+}
+
+.history th {
+  color: var(--caption);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.history td {
+  border-top: 1px solid var(--progress-track);
+}
+
+.history th:first-child,
+.history td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.history .history-short td {
+  color: var(--footer);
+}
+
+.history label {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.history input {
+  margin: 0;
+  accent-color: var(--progress-fill);
+}
