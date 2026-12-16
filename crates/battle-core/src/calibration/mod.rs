@@ -110,9 +110,12 @@ pub struct Regions {
 
 /// Smaller than this (points) is a launcher or dialog, not the game.
 const MIN_GAME_SIZE: (f64, f64) = (640.0, 360.0);
+/// The game's own window titles, lowercase, for when its app has another name.
+const GAME_TITLES: [&str; 2] = ["maplestory", "maplestory classic world"];
 
 /// The game window among `windows`: the saved one if it's open, otherwise a
-/// window whose app or title mentions MapleStory. Launchers (the Nexon
+/// window of an app named after MapleStory, or titled exactly as the game is.
+/// A title that only mentions it isn't enough: browser tabs do. Launchers (the Nexon
 /// launcher has several, one screen-sized and hidden) and small dialogs are
 /// skipped; visible windows beat hidden ones, then larger beats smaller.
 pub fn find_game_window<'a>(windows: &'a [WindowInfo], saved: Option<&WindowMatch>) -> Option<&'a WindowInfo> {
@@ -126,7 +129,10 @@ pub fn find_game_window<'a>(windows: &'a [WindowInfo], saved: Option<&WindowMatc
     }
     let mentions = |w: &WindowInfo, word: &str| format!("{} {}", w.owner, w.title).to_lowercase().contains(word);
     let big = |w: &WindowInfo| w.bounds.w >= MIN_GAME_SIZE.0 && w.bounds.h >= MIN_GAME_SIZE.1;
-    best(&mut windows.iter().filter(|w| mentions(w, "maplestory") && !mentions(w, "launcher") && big(w)))
+    let is_game = |w: &WindowInfo| {
+        w.owner.to_lowercase().contains("maplestory") || GAME_TITLES.contains(&w.title.trim().to_lowercase().as_str())
+    };
+    best(&mut windows.iter().filter(|w| is_game(w) && !mentions(w, "launcher") && big(w)))
 }
 
 /// The characters of `chars` that `set` has no template for.
@@ -256,6 +262,18 @@ mod tests {
         // Fullscreen in another Space it's hidden, but still the game.
         let away = [windows[0].clone(), windows[1].clone(), hidden(windows[2].clone())];
         assert_eq!(find_game_window(&away, None).map(|w| w.id), Some(12914));
+    }
+
+    #[test]
+    fn a_browser_tab_about_the_game_is_not_the_game() {
+        let windows = [
+            window(1, "Google Chrome", "mesos.watch — MapleStory Classic World prices", 1440.0, 870.0),
+            window(2, "Google Chrome", "MapleStory Wiki", 1440.0, 870.0),
+        ];
+        assert_eq!(find_game_window(&windows, None), None);
+        // Under another app's name, the exact title still counts.
+        let wrapped = [windows[0].clone(), window(3, "wine", "MapleStory", 1366.0, 796.0)];
+        assert_eq!(find_game_window(&wrapped, None).map(|w| w.id), Some(3));
     }
 
     #[test]
