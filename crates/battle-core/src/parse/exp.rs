@@ -111,11 +111,13 @@ pub fn exp_line_with(crop: &Frame, ink: ExpInk) -> Option<TextLine> {
 }
 
 /// White digits on orange tiles over a dark bar: three tones, so threshold
-/// twice to keep only the brightest (the digits).
+/// twice to keep only the brightest (the digits). Each digit has its own tile,
+/// so they never touch and aren't split on their cores: in a smoothed
+/// (fullscreen) capture that would cut a `3` or `6` in two.
 pub fn level_line(crop: &Frame) -> Option<TextLine> {
     let gray = Gray::from_frame(crop, Channel::Min);
     let t = gray.otsu_threshold_above(gray.otsu_threshold());
-    TextLine::from_gray_at(&gray, t)
+    TextLine::from_gray_cores(&gray, t, t)
 }
 
 /// `440834, 3843` → `440,834[38.43%]`, as the game draws it (without spaces).
