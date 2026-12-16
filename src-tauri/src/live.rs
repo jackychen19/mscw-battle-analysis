@@ -9,7 +9,7 @@ use battle_core::calibration::{
     find_exp_text, find_game_window, find_level_near, find_regions, missing_chars, teach_sample,
 };
 use battle_core::capture::{CaptureError, Frame, FrameSource, RectPt, WindowInfo};
-use battle_core::parse::{ExpReader, exp_line_with};
+use battle_core::parse::{ExpReader, exp_line_with, map_name_region};
 use battle_core::stats::Observation;
 use serde::Serialize;
 
@@ -309,6 +309,15 @@ impl Capturer {
         }
         self.auto.regions = Some(regions);
         Some(regions)
+    }
+
+    /// The corner of the game window that shows the minimap's header, for
+    /// reading the map's name. Only once the EXP bar was found in the window,
+    /// so it's surely the game.
+    pub fn map_name_frame(&mut self) -> Option<Frame> {
+        self.ready()?;
+        let region = map_name_region(self.game.as_ref()?);
+        self.capture(region).ok()
     }
 
     fn on_error(&mut self, e: &CaptureError) {

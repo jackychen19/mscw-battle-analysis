@@ -5,7 +5,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use battle_core::calibration::{Missing, Regions, Sample};
 use battle_core::capture::{Frame, RectPt, WindowInfo};
 use battle_core::history::{summarize, Entry, History};
-use battle_core::stats::{Command, Session, SessionConfig, SessionState, Snapshot};
+use battle_core::stats::{Command, MapName, Observation, Session, SessionConfig, SessionState, Snapshot};
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -115,6 +115,12 @@ impl AppState {
             }
             _ => {}
         }
+    }
+
+    /// The map the minimap shows, or `None` if it couldn't be read.
+    pub fn on_map(&mut self, map: Option<MapName>) {
+        let t = self.now_ms();
+        self.session.observe(t, Observation::Map(map));
     }
 
     fn apply(&mut self, command: Command) -> Result<(), String> {

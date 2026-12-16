@@ -1,11 +1,13 @@
 //! Per-OS [`FrameSource`] implementations. Only macOS for now; other
 //! platforms get a stub that finds no windows.
 
-use battle_core::capture::FrameSource;
+use battle_core::capture::{FrameSource, TextReader};
 use serde::Serialize;
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod macos_text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +22,14 @@ pub use macos::{permission, request_permission};
 #[cfg(target_os = "macos")]
 pub fn frame_source() -> Box<dyn FrameSource + Send> {
     Box::new(macos::MacFrameSource::default())
+}
+
+/// The OS's text recognition, if this platform has it.
+pub fn text_reader() -> Option<Box<dyn TextReader>> {
+    #[cfg(target_os = "macos")]
+    return Some(Box::new(macos_text::VisionReader));
+    #[cfg(not(target_os = "macos"))]
+    None
 }
 
 #[cfg(not(target_os = "macos"))]

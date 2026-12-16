@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
+use battle_core::parse::pick_map_name;
 use tauri::Manager;
 
 use commands::AppState;
@@ -16,6 +17,8 @@ use live::Capturer;
 
 /// EXP region capture rate (~2 fps).
 const CAPTURE_EVERY: Duration = Duration::from_millis(500);
+/// How often the map's name is read while recording.
+const MAP_EVERY: Duration = Duration::from_secs(3);
 const MOCK_EVERY: Duration = Duration::from_millis(250);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -82,8 +85,42 @@ pub fn run() {
                     state.lock().unwrap().on_capture(status, tick);
                 }
             });
+            if !mock {
+                let handle = app.handle().clone();
+                thread::spawn(move || read_maps(&handle));
+            }
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Reads the map's name while recording. On its own thread and outside both
+/// locks, since the first read can take over a minute (macOS prepares its
+/// text model) and must not hold up EXP.
+fn read_maps(app: &tauri::AppHandle) {
+    let Some(mut reader) = capture::text_reader() else { return };
+    let state = app.state::<Mutex<AppState>>();
+    let cap = app.state::<Mutex<Capturer>>();
+    let mut last = None;
+    // Get that first read over with as soon as the game is open, before a session needs it.
+    let mut warm = false;
+    loop {
+        thread::sleep(MAP_EVERY);
+        if warm && !state.lock().unwrap().recording() {
+            continue;
+        }
+        let Some(frame) = cap.lock().unwrap().map_name_frame() else { continue };
+        let text = reader.read_text(&frame).unwrap_or_else(|e| {
+            eprintln!("[map] {e}");
+            Vec::new()
+        });
+        warm |= !text.is_empty();
+        let map = pick_map_name(&text);
+        if map != last {
+            eprintln!("[map] {map:?}");
+            last.clone_from(&map);
+        }
+        state.lock().unwrap().on_map(map);
+    }
 }

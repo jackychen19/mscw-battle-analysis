@@ -163,6 +163,23 @@ mod tests {
         }
     }
 
+    /// Needs the game open with its minimap showing. Prints the map it reads.
+    #[test]
+    #[ignore = "needs the game running"]
+    fn live_map_name() {
+        use battle_core::capture::TextReader;
+        use battle_core::parse::{map_name_region, pick_map_name};
+        let _ = core_graphics::display::CGDisplay::main();
+        let mut src = MacFrameSource::default();
+        let game = find_game_window(&src.list_windows().unwrap(), None).expect("game window").clone();
+        let game = src.select_window(game.id).unwrap();
+        let frame = src.capture_region(map_name_region(&game)).unwrap();
+        let text = super::super::macos_text::VisionReader.read_text(&frame).unwrap();
+        println!("{}x{} @{}: {:?}", game.bounds.w, game.bounds.h, game.scale, pick_map_name(&text));
+        // Only the minimap's own text: the rest may be chat or player names.
+        println!("{} lines of text in the corner", text.len());
+    }
+
     /// Needs the game open while EXP changes (kills). Learns the EXP font from
     /// the live window the way the app does, for up to a minute.
     #[test]
