@@ -5,8 +5,9 @@ use serde::Serialize;
 
 use crate::stats::{ExpReading, MapName, MapStay};
 
-/// Sessions with less active time than this are listed but don't count toward
-/// any rate: a few lucky or idle minutes say little about an hour.
+/// Sessions with less active time than this only give a rough rate (a few lucky
+/// or idle minutes say little about an hour), so they count toward a map's
+/// rate only while it has no longer session.
 pub const MIN_RATED_MS: u64 = 5 * 60_000;
 
 /// Time on a map below this is passing through: not listed under that map.
@@ -71,8 +72,9 @@ pub fn main_map(stays: &[MapStay]) -> Option<MapName> {
 pub struct Row {
     #[serde(flatten)]
     pub entry: Entry,
-    /// `None` for sessions under [`MIN_RATED_MS`].
     pub exp_per_hour: Option<f64>,
+    /// Under [`MIN_RATED_MS`]: the rate is a projection from little time.
+    pub short: bool,
 }
 
 /// Some sessions and their combined rate (total EXP over total time, so long
@@ -85,6 +87,8 @@ pub struct Group {
     pub sessions: Vec<Row>,
     /// How many sessions the rates are based on, and their active time.
     pub rated_count: usize,
+    /// There are only short sessions, so the rates are projected from those.
+    pub projected: bool,
     pub rated_ms: u64,
     pub exp_per_hour: Option<f64>,
     pub pct_per_hour: Option<f64>,
@@ -93,7 +97,7 @@ pub struct Group {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct History {
     pub all: Group,
-    /// Best EXP per hour first, then unrated maps; sessions without a map last.
+    /// Best EXP per hour first, then projected ones; sessions without a map last.
     pub maps: Vec<Group>,
 }
 
@@ -126,14 +130,15 @@ pub fn summarize(entries: Vec<Entry>) -> History {
     let mut maps: Vec<Group> = maps.into_iter().map(|(map, list)| group(map, list)).collect();
     maps.sort_by(|a, b| {
         let rate = |g: &Group| g.exp_per_hour.unwrap_or(-1.0);
-        a.map.is_none().cmp(&b.map.is_none()).then(rate(b).total_cmp(&rate(a)))
+        (a.map.is_none(), a.projected).cmp(&(b.map.is_none(), b.projected)).then(rate(b).total_cmp(&rate(a)))
     });
     History { all: group(None, entries), maps }
 }
 
 fn group(map: Option<MapName>, mut entries: Vec<Entry>) -> Group {
     entries.sort_by_key(|e| std::cmp::Reverse(e.started_at));
-    let rated = || entries.iter().filter(|e| e.rated());
+    let projected = !entries.is_empty() && !entries.iter().any(Entry::rated);
+    let rated = || entries.iter().filter(|e| projected || e.rated());
     let rated_ms = rated().map(|e| e.active_ms).sum();
     let exp: u64 = rated().map(|e| e.exp_gained).sum();
     let (pct, pct_ms) = rated()
@@ -143,12 +148,14 @@ fn group(map: Option<MapName>, mut entries: Vec<Entry>) -> Group {
         map,
         rated_count: rated().count(),
         rated_ms,
+        projected,
         exp_per_hour: per_hour(exp as f64, rated_ms),
         pct_per_hour: per_hour(pct, pct_ms),
         sessions: entries
             .into_iter()
             .map(|entry| Row {
-                exp_per_hour: entry.rated().then(|| per_hour(entry.exp_gained as f64, entry.active_ms)).flatten(),
+                exp_per_hour: per_hour(entry.exp_gained as f64, entry.active_ms),
+                short: !entry.rated(),
                 entry,
             })
             .collect(),
@@ -192,9 +199,11 @@ mod tests {
         assert_eq!((h.all.rated_count, h.all.rated_ms), (2, 40 * MIN));
         close(h.all.exp_per_hour, 90_000.0);
         close(h.all.pct_per_hour, 90.0);
-        // Still listed, newest first, with no rate of its own.
-        let listed: Vec<_> = h.all.sessions.iter().map(|r| (r.entry.started_at, r.exp_per_hour.is_some())).collect();
-        assert_eq!(listed, vec![(3, false), (2, true), (1, true)]);
+        assert!(!h.all.projected);
+        // Still listed, newest first, with a rough rate of its own.
+        let listed: Vec<_> = h.all.sessions.iter().map(|r| (r.entry.started_at, r.short)).collect();
+        assert_eq!(listed, vec![(3, true), (2, false), (1, false)]);
+        close(h.all.sessions[0].exp_per_hour, 13_500_000.0);
     }
 
     #[test]
@@ -203,9 +212,12 @@ mod tests {
     }
 
     #[test]
-    fn only_short_sessions_have_no_rate() {
-        let h = summarize(vec![entry(1, 2, 1_000, None)]);
-        assert_eq!((h.all.exp_per_hour, h.all.pct_per_hour, h.all.rated_count), (None, None, 0));
+    fn only_short_sessions_give_a_projected_rate() {
+        let h = summarize(vec![entry(1, 2, 1_000, None), entry(2, 4, 5_000, None)]);
+        assert!(h.all.projected);
+        assert_eq!((h.all.rated_count, h.all.rated_ms), (2, 6 * MIN));
+        close(h.all.exp_per_hour, 60_000.0);
+        close(h.all.pct_per_hour, 60.0);
     }
 
     #[test]
@@ -253,7 +265,7 @@ mod tests {
     #[test]
     fn no_sessions() {
         let h = summarize(Vec::new());
-        assert!(h.maps.is_empty() && h.all.sessions.is_empty());
+        assert!(h.maps.is_empty() && h.all.sessions.is_empty() && !h.all.projected);
         assert_eq!(h.all.exp_per_hour, None);
     }
 

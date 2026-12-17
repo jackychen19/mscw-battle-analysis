@@ -123,8 +123,9 @@ export interface SessionRow {
   approximate: boolean;
   /** Null when the map wasn't recorded. */
   map: MapName | null;
-  /** Null for sessions too short to count toward a rate. */
   expPerHour: number | null;
+  /** Under 5 minutes: the rate is a projection from little time. */
+  short: boolean;
 }
 
 export interface SessionGroup {
@@ -132,6 +133,8 @@ export interface SessionGroup {
   sessions: SessionRow[];
   ratedCount: number;
   ratedMs: number;
+  /** Only short sessions: the rates are projected from those. */
+  projected: boolean;
   expPerHour: number | null;
   pctPerHour: number | null;
 }

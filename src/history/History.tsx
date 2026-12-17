@@ -8,7 +8,8 @@ const ALL = "all";
 /** Stable across reloads, unlike a position in the sorted list. */
 const keyOf = (g: SessionGroup) => (g.map ? JSON.stringify([g.map.area, g.map.name]) : "unrecorded");
 const titleOf = (g: SessionGroup) => g.map?.name ?? "Map not recorded";
-const rate = (perHour: number | null) => (perHour === null ? "—" : formatInt(perHour));
+/** `~` marks a projection from under 5 minutes. */
+const rate = (perHour: number | null, rough: boolean) => (perHour === null ? "—" : `${rough ? "~" : ""}${formatInt(perHour)}`);
 
 export function History() {
   const [data, setData] = useState<HistoryData | null>(null);
@@ -72,8 +73,8 @@ function GroupButton({ title, group, active, onClick }: { title: string; group: 
   return (
     <button className="history-group" aria-pressed={active} onClick={onClick}>
       <span>{title}</span>
-      <span className="history-value">{rate(group.expPerHour)}</span>
-      <small>{n === 0 ? "No sessions over 5 minutes" : `${n} ${n === 1 ? "session" : "sessions"} · ${formatRoughDuration(group.ratedMs)}`}</small>
+      <span className="history-value">{rate(group.expPerHour, group.projected)}</span>
+      <small>{`${n} ${n === 1 ? "session" : "sessions"} · ${formatRoughDuration(group.ratedMs)}`}</small>
       <small>EXP/hr</small>
     </button>
   );
@@ -88,17 +89,19 @@ interface DetailsProps {
 }
 
 function Details({ title, group, showMaps, showShort, onShowShort }: DetailsProps) {
-  const short = group.sessions.length - group.ratedCount;
-  const rows = showShort ? group.sessions : group.sessions.filter((s) => s.expPerHour !== null);
+  const { projected } = group;
+  const short = projected ? 0 : group.sessions.length - group.ratedCount;
+  const rows = showShort || projected ? group.sessions : group.sessions.filter((s) => !s.short);
   return (
     <section className="history-box history-details">
       <h2>{title}</h2>
       {group.map && <div className="history-muted">{group.map.area}</div>}
       <dl className="history-totals">
-        <Total label="EXP per hour" value={rate(group.expPerHour)} />
-        <Total label="% per hour" value={group.pctPerHour === null ? "—" : `${group.pctPerHour.toFixed(2)}%`} />
+        <Total label="EXP per hour" value={rate(group.expPerHour, projected)} />
+        <Total label="% per hour" value={group.pctPerHour === null ? "—" : `${projected ? "~" : ""}${group.pctPerHour.toFixed(2)}%`} />
         <Total label="Time recorded" value={formatRoughDuration(group.ratedMs)} />
       </dl>
+      {projected && <p className="history-muted">Projected from under 5 minutes. Record longer for a steadier rate.</p>}
       {rows.length > 0 && (
         <table>
           <thead>
@@ -139,7 +142,7 @@ function Total({ label, value }: { label: string; value: string }) {
 
 function Session({ session: s, showMap }: { session: SessionRow; showMap: boolean }) {
   return (
-    <tr className={s.expPerHour === null ? "history-short" : undefined}>
+    <tr className={s.short ? "history-short" : undefined}>
       <td>{formatDate(s.startedAt)}</td>
       {showMap && <td>{s.map?.name ?? "—"}</td>}
       <td>{s.level}</td>
@@ -148,7 +151,7 @@ function Session({ session: s, showMap }: { session: SessionRow; showMap: boolea
         {s.approximate && "≈"}
         {formatInt(s.expGained)}
       </td>
-      <td>{rate(s.expPerHour)}</td>
+      <td>{rate(s.expPerHour, s.short)}</td>
     </tr>
   );
 }
