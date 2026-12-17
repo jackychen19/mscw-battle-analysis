@@ -72,10 +72,13 @@ When you stop a session, its numbers are saved as one small JSON file in the app
 - EXP gained at the end of every active minute, so any stretch's rate can be worked out later
 - whether a level-up's EXP was estimated
 - the maps you were on, with the time and EXP on each, and the names and levels of monsters fought there
+- how many were in your party (solo, 2 people, …), with the time and EXP in each party size
 
 Rates aren't stored, since they follow from these. Mesos are left empty while meso tracking is on hold. Sessions shorter than 10 seconds of active time, and sessions from the mock feed, aren't saved.
 
 To look back at them, click **Session history** on the panel while no session is running. It shows EXP and percent per hour, overall and per map, counting only 5 minutes or more at a time. Until a map has that, its rate is projected from what there is and marked `~`. The `×` beside a session deletes it for good.
+
+Party size comes from the party's HP bars (the small box of names and red bars shown while you're in a party) or from the party window's `PARTY LIST [2/6]`, whichever is on screen; with neither, you're solo. Each map's history shows EXP per hour for each party size. If **Display HP** is unticked in the party window and the window is closed, a party looks solo.
 
 Maps are read from the minimap, so keep it open in the top-left corner. If it's closed, the session is saved as *Map not recorded*. The name is read on your Mac with macOS's own text recognition. The first time, macOS can take a minute or two to get that ready; EXP is tracked meanwhile.
 

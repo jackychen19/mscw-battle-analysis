@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { deleteSession, getHistory } from "../api";
 import { formatDate, formatInt, formatRoughDuration } from "../format";
-import type { HistoryData, SessionGroup, SessionRow } from "../types";
+import type { HistoryData, PartyRates, SessionGroup, SessionRow } from "../types";
 
 const ALL = "all";
 
@@ -10,6 +10,8 @@ const keyOf = (g: SessionGroup) => (g.map ? JSON.stringify([g.map.area, g.map.na
 const titleOf = (g: SessionGroup) => g.map?.name ?? "Map not recorded";
 /** `~` marks a projection from under 5 minutes. */
 const rate = (perHour: number | null, rough: boolean) => (perHour === null ? "—" : `${rough ? "~" : ""}${formatInt(perHour)}`);
+const pct = (perHour: number | null, rough: boolean) => (perHour === null ? "—" : `${rough ? "~" : ""}${perHour.toFixed(2)}%`);
+const partyName = (n: number | null) => (n === null ? "Not recorded" : n === 1 ? "Solo" : `${n} people`);
 
 export function History() {
   const [data, setData] = useState<HistoryData | null>(null);
@@ -104,13 +106,15 @@ function Details({ title, group, showMaps, showShort, onShowShort, onDelete }: D
   const { projected } = group;
   const short = projected ? 0 : group.sessions.length - group.ratedCount;
   const rows = showShort || projected ? group.sessions : group.sessions.filter((s) => !s.short);
+  const showParty = group.parties.some((p) => p.party !== null);
+  const columns = 6 + (showMaps ? 1 : 0) + (showParty ? 1 : 0);
   return (
     <section className="history-box history-details">
       <h2>{title}</h2>
       {group.map && <div className="history-muted">{group.map.area}</div>}
       <dl className="history-totals">
         <Total label="EXP per hour" value={rate(group.expPerHour, projected)} />
-        <Total label="% per hour" value={group.pctPerHour === null ? "—" : `${projected ? "~" : ""}${group.pctPerHour.toFixed(2)}%`} />
+        <Total label="% per hour" value={pct(group.pctPerHour, projected)} />
         <Total label="Time recorded" value={formatRoughDuration(group.ratedMs)} />
       </dl>
       {group.monsters.length > 0 && (
@@ -118,6 +122,7 @@ function Details({ title, group, showMaps, showShort, onShowShort, onDelete }: D
           Monsters <span>{group.monsters.map((m) => `${m.name} Lv. ${m.level}`).join(", ")}</span>
         </p>
       )}
+      {showParty && <Parties parties={group.parties} />}
       {projected && <p className="history-muted">Projected from under 5 minutes. Record longer for a steadier rate.</p>}
       {rows.length > 0 && (
         <table>
@@ -125,6 +130,7 @@ function Details({ title, group, showMaps, showShort, onShowShort, onDelete }: D
             <tr>
               <th>Session</th>
               {showMaps && <th>Map</th>}
+              {showParty && <th>Party</th>}
               <th>Level</th>
               <th>Duration</th>
               <th>EXP</th>
@@ -134,7 +140,7 @@ function Details({ title, group, showMaps, showShort, onShowShort, onDelete }: D
           </thead>
           <tbody>
             {rows.map((s) => (
-              <Session key={s.startedAt} session={s} showMap={showMaps} onDelete={() => onDelete(s.startedAt)} />
+              <Session key={s.startedAt} session={s} showMap={showMaps} showParty={showParty} columns={columns} onDelete={() => onDelete(s.startedAt)} />
             ))}
           </tbody>
         </table>
@@ -149,6 +155,32 @@ function Details({ title, group, showMaps, showShort, onShowShort, onDelete }: D
   );
 }
 
+/** The rates in each party size: how much a party changes them. */
+function Parties({ parties }: { parties: PartyRates[] }) {
+  return (
+    <table className="history-parties">
+      <thead>
+        <tr>
+          <th>By party size</th>
+          <th>EXP/hr</th>
+          <th>% per hour</th>
+          <th>Time recorded</th>
+        </tr>
+      </thead>
+      <tbody>
+        {parties.map((p) => (
+          <tr key={p.party ?? "unknown"} className={p.party === null ? "history-short" : undefined}>
+            <td>{partyName(p.party)}</td>
+            <td className="history-rate">{rate(p.expPerHour, p.projected)}</td>
+            <td>{pct(p.pctPerHour, p.projected)}</td>
+            <td>{formatRoughDuration(p.ratedMs)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function Total({ label, value }: { label: string; value: string }) {
   return (
     <div>
@@ -158,12 +190,20 @@ function Total({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Session({ session: s, showMap, onDelete }: { session: SessionRow; showMap: boolean; onDelete: () => void }) {
+interface SessionProps {
+  session: SessionRow;
+  showMap: boolean;
+  showParty: boolean;
+  columns: number;
+  onDelete: () => void;
+}
+
+function Session({ session: s, showMap, showParty, columns, onDelete }: SessionProps) {
   const [confirming, setConfirming] = useState(false);
   if (confirming) {
     return (
       <tr>
-        <td colSpan={showMap ? 7 : 6}>
+        <td colSpan={columns}>
           <div className="history-confirm">
             <span>Delete the {formatDate(s.startedAt)} session? It&apos;s removed from every map and can&apos;t be undone.</span>
             <button onClick={() => setConfirming(false)} autoFocus>
@@ -181,6 +221,7 @@ function Session({ session: s, showMap, onDelete }: { session: SessionRow; showM
     <tr className={s.short ? "history-short" : undefined}>
       <td>{formatDate(s.startedAt)}</td>
       {showMap && <td>{s.map?.name ?? "—"}</td>}
+      {showParty && <td>{s.party === null ? "—" : s.party === 1 ? "Solo" : s.party}</td>}
       <td>{s.level}</td>
       <td>{formatRoughDuration(s.activeMs)}</td>
       <td title={s.approximate ? "Approximate: a level's max EXP was unknown" : undefined}>

@@ -153,6 +153,19 @@ html.history-window body {
   text-align: left;
 }
 
+.history .history-parties {
+  margin: 0 0 18px;
+}
+
+.history .history-parties th:first-child {
+  color: var(--sub);
+}
+
+.history .history-parties .history-rate {
+  color: var(--accent);
+  font-weight: 900;
+}
+
 .history .history-short td {
   color: var(--footer);
 }

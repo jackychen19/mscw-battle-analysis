@@ -130,22 +130,34 @@ export interface SessionRow {
   approximate: boolean;
   /** Null when the map wasn't recorded. */
   map: MapName | null;
+  /** Party size most of the session was spent in, 1 for solo; null when not recorded. */
+  party: number | null;
   expPerHour: number | null;
   /** Under 5 minutes: the rate is a projection from little time. */
   short: boolean;
 }
 
-export interface SessionGroup {
-  map: MapName | null;
-  /** What was hunted on this map, most seen first. */
-  monsters: Monster[];
-  sessions: SessionRow[];
+export interface Rates {
   ratedCount: number;
   ratedMs: number;
   /** Only short sessions: the rates are projected from those. */
   projected: boolean;
   expPerHour: number | null;
   pctPerHour: number | null;
+}
+
+export interface PartyRates extends Rates {
+  /** 1 for solo; null for time when it wasn't recorded. */
+  party: number | null;
+}
+
+export interface SessionGroup extends Rates {
+  map: MapName | null;
+  /** What was hunted on this map, most seen first. */
+  monsters: Monster[];
+  sessions: SessionRow[];
+  /** Rates per party size, smallest first, unrecorded last. */
+  parties: PartyRates[];
 }
 
 export interface HistoryData {

@@ -1,10 +1,10 @@
-import type { HistoryData, MapName, SessionGroup, SessionRow } from "../types";
+import type { HistoryData, MapName, Rates, SessionGroup, SessionRow } from "../types";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 
 /** Made-up sessions for the browser mock; the real summary is battle_core::history. */
-function row(daysAgo: number, minutes: number, expGained: number, map: MapName | null): SessionRow {
+function row(daysAgo: number, minutes: number, expGained: number, map: MapName | null, party: number | null): SessionRow {
   const activeMs = minutes * MIN;
   return {
     startedAt: Date.now() - daysAgo * 24 * HOUR,
@@ -14,20 +14,18 @@ function row(daysAgo: number, minutes: number, expGained: number, map: MapName |
     pctGained: expGained / 1_743,
     approximate: false,
     map,
+    party,
     expPerHour: (expGained / activeMs) * HOUR,
     short: minutes < 5,
   };
 }
 
-function group(map: MapName | null, sessions: SessionRow[]): SessionGroup {
+function rates(sessions: SessionRow[]): Rates {
   const projected = sessions.length > 0 && sessions.every((s) => s.short);
   const rated = sessions.filter((s) => projected || !s.short);
   const ratedMs = rated.reduce((sum, s) => sum + s.activeMs, 0);
   const perHour = (total: number) => (ratedMs === 0 ? null : (total / ratedMs) * HOUR);
   return {
-    map,
-    monsters: map === transfer ? [{ name: "Stirge", level: 20, seen: 40 }] : [],
-    sessions,
     ratedCount: rated.length,
     ratedMs,
     projected,
@@ -36,15 +34,27 @@ function group(map: MapName | null, sessions: SessionRow[]): SessionGroup {
   };
 }
 
+function group(map: MapName | null, sessions: SessionRow[]): SessionGroup {
+  const sizes = [...new Set(sessions.map((s) => s.party))].sort((a, b) => (a ?? 99) - (b ?? 99));
+  return {
+    map,
+    monsters: map === transfer ? [{ name: "Stirge", level: 20, seen: 40 }] : [],
+    sessions,
+    ...rates(sessions),
+    parties: sizes.map((party) => ({ party, ...rates(sessions.filter((s) => s.party === party)) })),
+  };
+}
+
 const transfer: MapName = { area: "Kerning City Subway", name: "Transfer Area" };
 const other: MapName = { area: "Sample area", name: "Sample map" };
 let rows = [
-  row(0.1, 16, 19_997, transfer),
-  row(0.2, 2, 1_344, transfer),
-  row(1, 12, 16_959, transfer),
-  row(1.5, 3, 4_230, other),
-  row(40, 11, 12_361, null),
-  row(41, 5, 4_242, null),
+  row(0.05, 14, 11_204, transfer, 2),
+  row(0.1, 16, 19_997, transfer, 1),
+  row(0.2, 2, 1_344, transfer, 1),
+  row(1, 12, 16_959, transfer, null),
+  row(1.5, 3, 4_230, other, 1),
+  row(40, 11, 12_361, null, null),
+  row(41, 5, 4_242, null, null),
 ];
 
 export function mockHistory(): HistoryData {
