@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use battle_core::history::{main_map, pct_gained, Entry};
+use battle_core::history::{main_map, main_party, pct_gained, Entry};
 use battle_core::stats::{ExpReading, MapStay, SessionRecord};
 use serde::{Deserialize, Serialize};
 
@@ -124,6 +124,7 @@ impl From<SavedSession> for Entry {
             pct_gained: pct_gained(s.start, s.end, s.exp_gained),
             approximate: s.exp_approximate,
             map: main_map(&s.maps),
+            party: main_party(&s.maps),
             stays: s.maps,
         }
     }

@@ -180,8 +180,8 @@ mod tests {
         println!("{} lines of text in the corner", text.len());
     }
 
-    /// Needs the game open while attacking monsters. Prints the monsters found
-    /// the way the app finds them. Saves nothing.
+    /// Needs the game open while attacking monsters. Prints the monsters and
+    /// party size found the way the app finds them. Saves nothing.
     #[test]
     #[ignore = "needs the game running"]
     fn live_monsters() {
@@ -195,8 +195,9 @@ mod tests {
         for _ in 0..30 {
             let t = std::time::Instant::now();
             let frame = src.capture_region(area).unwrap();
-            let found = crate::capture::read_monsters(&mut super::super::macos_text::VisionReader, &frame, game.scale).unwrap();
-            println!("{:.0?}: {:?}", t.elapsed(), found.iter().map(|m| format!("{} {}", m.name, m.level)).collect::<Vec<_>>());
+            let scene = crate::capture::read_scene(&mut super::super::macos_text::VisionReader, &frame, game.scale).unwrap();
+            let found = scene.monsters;
+            println!("{:.0?}: party {} {:?}", t.elapsed(), scene.party, found.iter().map(|m| format!("{} {}", m.name, m.level)).collect::<Vec<_>>());
             all.extend(found);
         }
         println!("TALLY {:?}", tally(&all));

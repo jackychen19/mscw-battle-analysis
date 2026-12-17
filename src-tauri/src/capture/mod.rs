@@ -2,7 +2,7 @@
 //! platforms get a stub that finds no windows.
 
 use battle_core::capture::{Frame, FrameSource, TextReader};
-use battle_core::parse::{find_monsters, monster_tiles};
+use battle_core::parse::{count_party_bars, find_monsters, monster_tiles, party_list_size};
 use battle_core::stats::Monster;
 use serde::Serialize;
 
@@ -26,14 +26,24 @@ pub fn frame_source() -> Box<dyn FrameSource + Send> {
     Box::new(macos::MacFrameSource::default())
 }
 
-/// Monsters being fought, read off a capture of the whole window. Takes about
-/// a second.
-pub fn read_monsters(reader: &mut dyn TextReader, frame: &Frame, scale: f64) -> Result<Vec<Monster>, String> {
+/// What's read off a capture of the whole window.
+pub struct Scene {
+    /// Monsters being fought.
+    pub monsters: Vec<Monster>,
+    /// How many are in the party, 1 for solo.
+    pub party: u32,
+}
+
+/// Reads the monsters being fought and the party's size off a capture of the
+/// whole window. Takes about a second.
+pub fn read_scene(reader: &mut dyn TextReader, frame: &Frame, scale: f64) -> Result<Scene, String> {
     let tiles: Vec<_> = monster_tiles(frame.width, frame.height, scale)
         .into_iter()
         .map(|tile| Ok((tile, reader.read_text(&frame.crop(tile))?)))
         .collect::<Result<_, String>>()?;
-    Ok(find_monsters(&tiles, scale))
+    // The party window says it outright; else the party's HP bars; neither is solo.
+    let party = party_list_size(&tiles).or_else(|| count_party_bars(frame)).unwrap_or(1);
+    Ok(Scene { monsters: find_monsters(&tiles, scale), party })
 }
 
 /// The OS's text recognition, if this platform has it.

@@ -130,6 +130,12 @@ impl AppState {
         self.session.observe(t, Observation::Monsters(monsters));
     }
 
+    /// How many are in the party right now, 1 for solo.
+    pub fn on_party(&mut self, size: u32) {
+        let t = self.now_ms();
+        self.session.observe(t, Observation::Party(size));
+    }
+
     fn apply(&mut self, command: Command) -> Result<(), String> {
         let t = self.now_ms();
         if command == Command::Reset && self.session.state() == SessionState::Stopped {

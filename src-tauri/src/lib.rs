@@ -99,7 +99,7 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
-/// Reads the map's name and the monsters being fought while recording. On its own thread and outside both
+/// Reads the map's name, the monsters being fought and the party's size while recording. On its own thread and outside both
 /// locks, since the first read can take over a minute (macOS prepares its
 /// text model) and must not hold up EXP.
 fn read_game_text(app: &tauri::AppHandle) {
@@ -107,6 +107,7 @@ fn read_game_text(app: &tauri::AppHandle) {
     let state = app.state::<Mutex<AppState>>();
     let cap = app.state::<Mutex<Capturer>>();
     let mut last = None;
+    let mut last_party = None;
     // Get that first read over with as soon as the game is open, before a session needs it.
     let mut warm = false;
     let mut reads = 0u32;
@@ -133,8 +134,16 @@ fn read_game_text(app: &tauri::AppHandle) {
             continue;
         }
         let Some((frame, scale)) = cap.lock().unwrap().window_frame() else { continue };
-        match capture::read_monsters(reader.as_mut(), &frame, scale) {
-            Ok(monsters) => state.lock().unwrap().on_monsters(monsters),
+        match capture::read_scene(reader.as_mut(), &frame, scale) {
+            Ok(scene) => {
+                if Some(scene.party) != last_party {
+                    eprintln!("[party] {}", scene.party);
+                    last_party = Some(scene.party);
+                }
+                let mut state = state.lock().unwrap();
+                state.on_monsters(scene.monsters);
+                state.on_party(scene.party);
+            }
             Err(e) => eprintln!("[monsters] {e}"),
         }
     }
