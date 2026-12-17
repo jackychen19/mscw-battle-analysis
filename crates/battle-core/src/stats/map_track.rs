@@ -73,28 +73,54 @@ pub struct Monster {
     pub seen: u32,
 }
 
-/// Adds up sightings of the same monster, misread letters and levels included:
-/// the most seen spelling and level win. Most seen first.
+impl Monster {
+    /// The same name, give or take a misread letter or a dot.
+    fn same_name(&self, other: &Monster) -> bool {
+        same_text(&self.name.replace('.', ""), &other.name.replace('.', ""))
+    }
+
+    /// The same name with its start lost (`Wraith` for `Jr. Wraith`) or a tiny
+    /// word misread. Only at the same level: there are real Wraiths too.
+    fn same_but_shortened(&self, other: &Monster) -> bool {
+        let words = |m: &Monster| m.name.replace('.', "").split_whitespace().map(String::from).collect::<Vec<_>>();
+        let (a, b) = (words(self), words(other));
+        let tiny = |w: &String| w.chars().count() <= 2;
+        self.level == other.level
+            && (a.ends_with(&b)
+                || b.ends_with(&a)
+                || a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a == b || tiny(a) && tiny(b)))
+    }
+}
+
+/// Adds up sightings so each monster is listed once, misread names and levels
+/// included: the most seen spelling and level win. Most seen first.
 pub fn tally<'a>(sightings: impl IntoIterator<Item = &'a Monster>) -> Vec<Monster> {
-    let mut kinds: Vec<Vec<Monster>> = Vec::new();
+    // Every reading once, the surest first, so the odd ones join those.
+    let mut readings: Vec<Monster> = Vec::new();
     for s in sightings {
-        let kind = match kinds.iter_mut().find(|k| same_text(&k[0].name, &s.name)) {
-            Some(kind) => kind,
-            None => {
-                kinds.push(Vec::new());
-                kinds.last_mut().unwrap()
-            }
-        };
-        match kind.iter_mut().find(|m| m.name == s.name && m.level == s.level) {
+        match readings.iter_mut().find(|m| m.name == s.name && m.level == s.level) {
             Some(m) => m.seen += s.seen,
-            None => kind.push(s.clone()),
+            None => readings.push(s.clone()),
+        }
+    }
+    readings.sort_by_key(|m| std::cmp::Reverse(m.seen));
+    let mut kinds: Vec<Vec<Monster>> = Vec::new();
+    for s in readings {
+        let at = |is: &dyn Fn(&Monster) -> bool| kinds.iter().position(|k| k.iter().any(is));
+        // One at the same level first, so a misread Jr. Wraith doesn't go to the Wraiths.
+        let found = at(&|m| m.level == s.level && m.same_name(&s))
+            .or_else(|| at(&|m| m.same_but_shortened(&s)))
+            .or_else(|| at(&|m| m.same_name(&s)));
+        match found {
+            Some(i) => kinds[i].push(s),
+            None => kinds.push(vec![s]),
         }
     }
     let mut out: Vec<Monster> = kinds
         .into_iter()
         .map(|kind| {
             let seen_with = |is: &dyn Fn(&Monster) -> bool| kind.iter().filter(|m| is(m)).map(|m| m.seen).sum::<u32>();
-            let name = &kind.iter().max_by_key(|m| seen_with(&|o| o.name == m.name)).unwrap().name;
+            let name = &kind.iter().max_by_key(|m| (seen_with(&|o| o.name == m.name), m.name.len())).unwrap().name;
             let level = kind.iter().max_by_key(|m| seen_with(&|o| o.level == m.level)).unwrap().level;
             Monster { name: name.clone(), level, seen: seen_with(&|_| true) }
         })
@@ -311,6 +337,20 @@ mod tests {
         let sightings =
             [seen("Stirge", 20, 5), seen("Stirqe", 20, 1), seen("Stirge", 26, 2), seen("Jr. Wraith", 35, 9), seen("Wraith", 48, 1)];
         assert_eq!(tally(&sightings), vec![seen("Jr. Wraith", 35, 9), seen("Stirge", 20, 8), seen("Wraith", 48, 1)]);
+    }
+
+    #[test]
+    fn each_monster_is_listed_once() {
+        // From a real session on Line 1 <Area 2>.
+        let real = [seen("Jr. Wraith", 34, 6), seen("Jr Wraith", 34, 1), seen("Wraith", 34, 1)];
+        assert_eq!(tally(&real), vec![seen("Jr. Wraith", 34, 8)]);
+        let reversed: Vec<_> = real.iter().rev().cloned().collect();
+        assert_eq!(tally(&reversed), vec![seen("Jr. Wraith", 34, 8)]);
+        // Real Wraiths beside them stay their own.
+        let both = [seen("Wraith", 48, 5), seen("Wraith", 34, 1), seen("Jr. Wraith", 34, 6), seen("Jt. Wraith", 34, 1)];
+        assert_eq!(tally(&both)[0], seen("Jr. Wraith", 34, 8));
+        assert_eq!(tally(&both)[1], seen("Wraith", 48, 5));
+        assert_eq!(tally(&both).len(), 2);
     }
 
     #[test]
