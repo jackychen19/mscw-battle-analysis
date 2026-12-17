@@ -320,6 +320,14 @@ impl Capturer {
         self.capture(region).ok()
     }
 
+    /// The whole game window and its scale, for finding monsters' tags. In
+    /// memory only. Same condition as [`Self::map_name_frame`].
+    pub fn window_frame(&mut self) -> Option<(Frame, f64)> {
+        self.ready()?;
+        let (bounds, scale) = self.game.as_ref().map(|g| (g.bounds, g.scale))?;
+        self.capture(RectPt { x: 0.0, y: 0.0, w: bounds.w, h: bounds.h }).ok().map(|f| (f, scale))
+    }
+
     fn on_error(&mut self, e: &CaptureError) {
         match e {
             CaptureError::PermissionDenied => {

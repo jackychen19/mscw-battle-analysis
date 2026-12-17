@@ -113,6 +113,11 @@ function Details({ title, group, showMaps, showShort, onShowShort, onDelete }: D
         <Total label="% per hour" value={group.pctPerHour === null ? "—" : `${projected ? "~" : ""}${group.pctPerHour.toFixed(2)}%`} />
         <Total label="Time recorded" value={formatRoughDuration(group.ratedMs)} />
       </dl>
+      {group.monsters.length > 0 && (
+        <p className="history-monsters">
+          Monsters <span>{group.monsters.map((m) => `${m.name} Lv. ${m.level}`).join(", ")}</span>
+        </p>
+      )}
       {projected && <p className="history-muted">Projected from under 5 minutes. Record longer for a steadier rate.</p>}
       {rows.length > 0 && (
         <table>

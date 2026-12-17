@@ -1,7 +1,9 @@
 //! Per-OS [`FrameSource`] implementations. Only macOS for now; other
 //! platforms get a stub that finds no windows.
 
-use battle_core::capture::{FrameSource, TextReader};
+use battle_core::capture::{Frame, FrameSource, TextReader};
+use battle_core::parse::{find_monsters, monster_tiles};
+use battle_core::stats::Monster;
 use serde::Serialize;
 
 #[cfg(target_os = "macos")]
@@ -22,6 +24,16 @@ pub use macos::{permission, request_permission};
 #[cfg(target_os = "macos")]
 pub fn frame_source() -> Box<dyn FrameSource + Send> {
     Box::new(macos::MacFrameSource::default())
+}
+
+/// Monsters being fought, read off a capture of the whole window. Takes about
+/// a second.
+pub fn read_monsters(reader: &mut dyn TextReader, frame: &Frame, scale: f64) -> Result<Vec<Monster>, String> {
+    let tiles: Vec<_> = monster_tiles(frame.width, frame.height, scale)
+        .into_iter()
+        .map(|tile| Ok((tile, reader.read_text(&frame.crop(tile))?)))
+        .collect::<Result<_, String>>()?;
+    Ok(find_monsters(&tiles, scale))
 }
 
 /// The OS's text recognition, if this platform has it.

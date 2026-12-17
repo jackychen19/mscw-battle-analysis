@@ -29,7 +29,7 @@ Battle Analysis reads **only the pixels of the game window**, the same way a scr
 3. A reading only counts when it's self-consistent (EXP agrees with percent) and two consecutive frames agree. Frames that can't be read, such as menus, tooltips, the Cash Shop or loading screens, are skipped rather than treated as zero.
 4. Leveling up adds the rest of the old level plus the EXP into the new one. Dying (EXP going down) adds nothing. Each meso notification is counted once, including several identical `+15` lines in a row.
 
-**Privacy:** Frames are processed in memory and discarded. Nothing is saved to disk except your calibration, your session history (numbers and map names, see below), and small cropped text regions if you turn on the off-by-default debug mode. The app makes **no network connections**: fonts are bundled and everything stays on your machine.
+**Privacy:** Frames are processed in memory and discarded. Nothing is saved to disk except your calibration, your session history (numbers, map names and monster names, see below), and small cropped text regions if you turn on the off-by-default debug mode. The app makes **no network connections**: fonts are bundled and everything stays on your machine.
 
 **What it never does:** read or write game memory, inject into the game process, or send any keyboard/mouse input.
 
@@ -71,7 +71,7 @@ When you stop a session, its numbers are saved as one small JSON file in the app
 - each level-up and when it happened
 - EXP gained at the end of every active minute, so any stretch's rate can be worked out later
 - whether a level-up's EXP was estimated
-- the maps you were on, with the time and EXP on each
+- the maps you were on, with the time and EXP on each, and the names and levels of monsters fought there
 
 Rates aren't stored, since they follow from these. Mesos are left empty while meso tracking is on hold. Sessions shorter than 10 seconds of active time, and sessions from the mock feed, aren't saved.
 

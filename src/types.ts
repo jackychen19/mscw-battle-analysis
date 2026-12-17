@@ -113,6 +113,13 @@ export interface MapName {
   name: string;
 }
 
+/** Seen with its tag up, which the game only shows on monsters being fought. */
+export interface Monster {
+  name: string;
+  level: number;
+  seen: number;
+}
+
 export interface SessionRow {
   /** Unix milliseconds. */
   startedAt: number;
@@ -130,6 +137,8 @@ export interface SessionRow {
 
 export interface SessionGroup {
   map: MapName | null;
+  /** What was hunted on this map, most seen first. */
+  monsters: Monster[];
   sessions: SessionRow[];
   ratedCount: number;
   ratedMs: number;

@@ -89,6 +89,16 @@ html.history-window body {
   font-weight: 900;
 }
 
+.history-monsters {
+  margin: 0 0 14px;
+}
+
+.history-monsters span {
+  margin-left: 6px;
+  color: var(--sub);
+  font-weight: 600;
+}
+
 .history-totals {
   margin: 14px 0;
   display: flex;

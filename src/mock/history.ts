@@ -26,6 +26,7 @@ function group(map: MapName | null, sessions: SessionRow[]): SessionGroup {
   const perHour = (total: number) => (ratedMs === 0 ? null : (total / ratedMs) * HOUR);
   return {
     map,
+    monsters: map === transfer ? [{ name: "Stirge", level: 20, seen: 40 }] : [],
     sessions,
     ratedCount: rated.length,
     ratedMs,

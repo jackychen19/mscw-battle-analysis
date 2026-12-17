@@ -180,6 +180,28 @@ mod tests {
         println!("{} lines of text in the corner", text.len());
     }
 
+    /// Needs the game open while attacking monsters. Prints the monsters found
+    /// the way the app finds them. Saves nothing.
+    #[test]
+    #[ignore = "needs the game running"]
+    fn live_monsters() {
+        use battle_core::stats::tally;
+        let _ = core_graphics::display::CGDisplay::main();
+        let mut src = MacFrameSource::default();
+        let game = find_game_window(&src.list_windows().unwrap(), None).expect("game window").clone();
+        let game = src.select_window(game.id).unwrap();
+        let area = RectPt { x: 0.0, y: 0.0, w: game.bounds.w, h: game.bounds.h };
+        let mut all = Vec::new();
+        for _ in 0..30 {
+            let t = std::time::Instant::now();
+            let frame = src.capture_region(area).unwrap();
+            let found = crate::capture::read_monsters(&mut super::super::macos_text::VisionReader, &frame, game.scale).unwrap();
+            println!("{:.0?}: {:?}", t.elapsed(), found.iter().map(|m| format!("{} {}", m.name, m.level)).collect::<Vec<_>>());
+            all.extend(found);
+        }
+        println!("TALLY {:?}", tally(&all));
+    }
+
     /// Needs the game open while EXP changes (kills). Learns the EXP font from
     /// the live window the way the app does, for up to a minute.
     #[test]

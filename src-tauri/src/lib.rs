@@ -19,6 +19,8 @@ use live::Capturer;
 const CAPTURE_EVERY: Duration = Duration::from_millis(500);
 /// How often the map's name is read while recording.
 const MAP_EVERY: Duration = Duration::from_secs(3);
+/// Monsters are looked for on every Nth map read: it takes about a second.
+const MONSTERS_EVERY: u32 = 2;
 const MOCK_EVERY: Duration = Duration::from_millis(250);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -89,7 +91,7 @@ pub fn run() {
             });
             if !mock {
                 let handle = app.handle().clone();
-                thread::spawn(move || read_maps(&handle));
+                thread::spawn(move || read_game_text(&handle));
             }
             Ok(())
         })
@@ -97,16 +99,17 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
-/// Reads the map's name while recording. On its own thread and outside both
+/// Reads the map's name and the monsters being fought while recording. On its own thread and outside both
 /// locks, since the first read can take over a minute (macOS prepares its
 /// text model) and must not hold up EXP.
-fn read_maps(app: &tauri::AppHandle) {
+fn read_game_text(app: &tauri::AppHandle) {
     let Some(mut reader) = capture::text_reader() else { return };
     let state = app.state::<Mutex<AppState>>();
     let cap = app.state::<Mutex<Capturer>>();
     let mut last = None;
     // Get that first read over with as soon as the game is open, before a session needs it.
     let mut warm = false;
+    let mut reads = 0u32;
     loop {
         thread::sleep(MAP_EVERY);
         if warm && !state.lock().unwrap().recording() {
@@ -124,5 +127,15 @@ fn read_maps(app: &tauri::AppHandle) {
             last.clone_from(&map);
         }
         state.lock().unwrap().on_map(map);
+
+        reads = reads.wrapping_add(1);
+        if !reads.is_multiple_of(MONSTERS_EVERY) || !state.lock().unwrap().recording() {
+            continue;
+        }
+        let Some((frame, scale)) = cap.lock().unwrap().window_frame() else { continue };
+        match capture::read_monsters(reader.as_mut(), &frame, scale) {
+            Ok(monsters) => state.lock().unwrap().on_monsters(monsters),
+            Err(e) => eprintln!("[monsters] {e}"),
+        }
     }
 }
