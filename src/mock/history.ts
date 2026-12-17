@@ -1,4 +1,4 @@
-import type { HistoryData, MapName, Rates, SessionGroup, SessionRow } from "../types";
+import type { HistoryData, MapName, Monster, MonsterTag, Rates, SessionGroup, SessionRow } from "../types";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -34,11 +34,27 @@ function rates(sessions: SessionRow[]): Rates {
   };
 }
 
+let edits: { map: MapName; from: MonsterTag; to: MonsterTag | null }[] = [];
+
+function monstersOf(map: MapName | null): Monster[] {
+  if (map !== transfer) return [];
+  let list: Monster[] = [
+    { name: "Stirge", level: 20, seen: 40 },
+    { name: "Stirqe", level: 20, seen: 6 },
+  ];
+  for (const e of edits.filter((e) => e.map === map)) {
+    const isFrom = (m: Monster) => m.name === e.from.name && m.level === e.from.level;
+    list = e.to ? list.map((m) => (isFrom(m) ? { ...m, ...e.to } : m)) : list.filter((m) => !isFrom(m));
+  }
+  return list;
+}
+
 function group(map: MapName | null, sessions: SessionRow[]): SessionGroup {
   const sizes = [...new Set(sessions.map((s) => s.party))].sort((a, b) => (a ?? 99) - (b ?? 99));
   return {
     map,
-    monsters: map === transfer ? [{ name: "Stirge", level: 20, seen: 40 }] : [],
+    monsters: monstersOf(map),
+    monstersEdited: edits.some((e) => e.map === map),
     sessions,
     ...rates(sessions),
     parties: sizes.map((party) => ({ party, ...rates(sessions.filter((s) => s.party === party)) })),
@@ -60,6 +76,16 @@ let rows = [
 export function mockHistory(): HistoryData {
   const maps = [transfer, other, null].map((map) => group(map, rows.filter((r) => r.map === map)));
   return { all: group(null, rows), maps: maps.filter((g) => g.sessions.length > 0) };
+}
+
+export function mockEditMonster(map: MapName, from: MonsterTag, to: MonsterTag | null): HistoryData {
+  edits.push({ map: map.name === transfer.name ? transfer : map, from, to });
+  return mockHistory();
+}
+
+export function mockUndoMonsterEdits(map: MapName): HistoryData {
+  edits = edits.filter((e) => e.map.name !== map.name);
+  return mockHistory();
 }
 
 export function mockDeleteSession(startedAt: number): HistoryData {

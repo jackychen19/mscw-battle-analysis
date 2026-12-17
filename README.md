@@ -76,7 +76,7 @@ When you stop a session, its numbers are saved as one small JSON file in the app
 
 Rates aren't stored, since they follow from these. Mesos are left empty while meso tracking is on hold. Sessions shorter than 10 seconds of active time, and sessions from the mock feed, aren't saved.
 
-To look back at them, click **Session history** on the panel while no session is running. It shows EXP and percent per hour, overall and per map, counting only 5 minutes or more at a time. Until a map has that, its rate is projected from what there is and marked `~`. The `×` beside a session deletes it for good.
+To look back at them, click **Session history** on the panel while no session is running. It shows EXP and percent per hour, overall and per map, counting only 5 minutes or more at a time. Until a map has that, its rate is projected from what there is and marked `~`. The `×` beside a session deletes it for good. Click a monster under a map to fix a misread name or level, or to remove it; **Undo changes** puts that map's list back as it was read. The fix also applies to sessions you record there later.
 
 Party size comes from the party's HP bars (the small box of names and red bars shown while you're in a party) or from the party window's `PARTY LIST [2/6]`, whichever is on screen; with neither, you're solo. Each map's history shows EXP per hour for each party size. If **Display HP** is unticked in the party window and the window is closed, a party looks solo.
 

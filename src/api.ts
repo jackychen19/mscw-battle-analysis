@@ -1,6 +1,6 @@
-import type { HistoryData, Image, Permission, RectPt, Regions, Missing, Sample, SessionCommand, SetupStatus, View, WindowInfo } from "./types";
+import type { HistoryData, Image, MapName, MonsterTag, Permission, RectPt, Regions, Missing, Sample, SessionCommand, SetupStatus, View, WindowInfo } from "./types";
 import { mockBackend, mockSetup } from "./mock/backend";
-import { mockDeleteSession, mockHistory } from "./mock/history";
+import { mockDeleteSession, mockEditMonster, mockHistory, mockUndoMonsterEdits } from "./mock/history";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -61,6 +61,16 @@ export async function getHistory(): Promise<HistoryData> {
 /** Deletes a saved session for good; resolves to what's left. */
 export async function deleteSession(startedAt: number): Promise<HistoryData> {
   return inTauri ? invoke<HistoryData>("delete_session", { startedAt }) : mockDeleteSession(startedAt);
+}
+
+/** Renames or re-levels one of a map's monsters, or with `to` null removes it. */
+export async function editMonster(map: MapName, from: MonsterTag, to: MonsterTag | null): Promise<HistoryData> {
+  return inTauri ? invoke<HistoryData>("edit_monster", { map, from, to }) : mockEditMonster(map, from, to);
+}
+
+/** Undoes every hand correction to a map's monsters. */
+export async function undoMonsterEdits(map: MapName): Promise<HistoryData> {
+  return inTauri ? invoke<HistoryData>("undo_monster_edits", { map }) : mockUndoMonsterEdits(map);
 }
 
 export async function openHistory(): Promise<void> {

@@ -155,9 +155,17 @@ export interface SessionGroup extends Rates {
   map: MapName | null;
   /** What was hunted on this map, most seen first. */
   monsters: Monster[];
+  /** The monsters were corrected by hand. */
+  monstersEdited: boolean;
   sessions: SessionRow[];
   /** Rates per party size, smallest first, unrecorded last. */
   parties: PartyRates[];
+}
+
+/** A monster as the history lists it. */
+export interface MonsterTag {
+  name: string;
+  level: number;
 }
 
 export interface HistoryData {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { deleteSession, getHistory } from "../api";
+import { deleteSession, editMonster, getHistory, undoMonsterEdits } from "../api";
 import { formatDate, formatInt, formatRoughDuration } from "../format";
-import type { HistoryData, PartyRates, SessionGroup, SessionRow } from "../types";
+import type { HistoryData, MapName, Monster, MonsterTag, PartyRates, SessionGroup, SessionRow } from "../types";
 
 const ALL = "all";
 
@@ -36,15 +36,17 @@ export function History() {
     return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
 
-  const onDelete = (startedAt: number) => {
-    deleteSession(startedAt).then(
+  const update = (request: Promise<HistoryData>, failed: string) =>
+    request.then(
       (d) => {
         setData(d);
         setError(null);
       },
-      (e) => setError(`Couldn't delete the session: ${String(e)}`),
+      (e) => setError(`${failed}: ${String(e)}`),
     );
-  };
+  const onDelete = (startedAt: number) => update(deleteSession(startedAt), "Couldn't delete the session");
+  const onEditMonster = (map: MapName, from: MonsterTag, to: MonsterTag | null) => update(editMonster(map, from, to), "Couldn't change the monster");
+  const onUndoMonsters = (map: MapName) => update(undoMonsterEdits(map), "Couldn't undo the changes");
 
   if (data === null) return <div className="history">{error ? <div className="error">{error}</div> : "Loading…"}</div>;
 
@@ -74,6 +76,8 @@ export function History() {
             showShort={showShort}
             onShowShort={setShowShort}
             onDelete={onDelete}
+            onEditMonster={onEditMonster}
+            onUndoMonsters={onUndoMonsters}
           />
         </div>
       )}
@@ -100,9 +104,11 @@ interface DetailsProps {
   showShort: boolean;
   onShowShort: (show: boolean) => void;
   onDelete: (startedAt: number) => void;
+  onEditMonster: (map: MapName, from: MonsterTag, to: MonsterTag | null) => void;
+  onUndoMonsters: (map: MapName) => void;
 }
 
-function Details({ title, group, showMaps, showShort, onShowShort, onDelete }: DetailsProps) {
+function Details({ title, group, showMaps, showShort, onShowShort, onDelete, onEditMonster, onUndoMonsters }: DetailsProps) {
   const { projected } = group;
   const short = projected ? 0 : group.sessions.length - group.ratedCount;
   const rows = showShort || projected ? group.sessions : group.sessions.filter((s) => !s.short);
@@ -117,10 +123,8 @@ function Details({ title, group, showMaps, showShort, onShowShort, onDelete }: D
         <Total label="% per hour" value={pct(group.pctPerHour, projected)} />
         <Total label="Time recorded" value={formatRoughDuration(group.ratedMs)} />
       </dl>
-      {group.monsters.length > 0 && (
-        <p className="history-monsters">
-          Monsters <span>{group.monsters.map((m) => `${m.name} Lv. ${m.level}`).join(", ")}</span>
-        </p>
+      {group.map && (group.monsters.length > 0 || group.monstersEdited) && (
+        <Monsters key={keyOfMap(group.map)} map={group.map} monsters={group.monsters} edited={group.monstersEdited} onEdit={onEditMonster} onUndo={onUndoMonsters} />
       )}
       {showParty && <Parties parties={group.parties} />}
       {projected && <p className="history-muted">Projected from under 5 minutes. Record longer for a steadier rate.</p>}
@@ -152,6 +156,100 @@ function Details({ title, group, showMaps, showShort, onShowShort, onDelete }: D
         </label>
       )}
     </section>
+  );
+}
+
+const keyOfMap = (m: MapName) => JSON.stringify([m.area, m.name]);
+
+interface MonstersProps {
+  map: MapName;
+  monsters: Monster[];
+  edited: boolean;
+  onEdit: (map: MapName, from: MonsterTag, to: MonsterTag | null) => void;
+  onUndo: (map: MapName) => void;
+}
+
+/** What was hunted on a map; click one to fix a misread name or level, or to remove it. */
+function Monsters({ map, monsters, edited, onEdit, onUndo }: MonstersProps) {
+  const [editing, setEditing] = useState<Monster | null>(null);
+  return (
+    <div className="history-monsters">
+      <span className="history-monsters-label">Monsters</span>
+      {monsters.map((m) => (
+        <button
+          key={`${m.name} ${m.level}`}
+          className="history-monster"
+          aria-pressed={editing === m}
+          title="Edit or remove"
+          onClick={() => setEditing(editing === m ? null : m)}
+        >
+          {m.name} Lv. {m.level}
+        </button>
+      ))}
+      {monsters.length === 0 && <span className="history-muted">None left</span>}
+      {edited && (
+        <button className="history-link" onClick={() => onUndo(map)}>
+          Undo changes
+        </button>
+      )}
+      {editing && (
+        <MonsterForm
+          key={`${editing.name} ${editing.level}`}
+          monster={editing}
+          onSave={(to) => {
+            setEditing(null);
+            if (to.name !== editing.name || to.level !== editing.level) onEdit(map, editing, to);
+          }}
+          onRemove={() => {
+            setEditing(null);
+            onEdit(map, editing, null);
+          }}
+          onCancel={() => setEditing(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+interface MonsterFormProps {
+  monster: Monster;
+  onSave: (to: MonsterTag) => void;
+  onRemove: () => void;
+  onCancel: () => void;
+}
+
+function MonsterForm({ monster, onSave, onRemove, onCancel }: MonsterFormProps) {
+  const [name, setName] = useState(monster.name);
+  const [level, setLevel] = useState(String(monster.level));
+  const lv = Number(level);
+  const valid = name.trim() !== "" && Number.isInteger(lv) && lv >= 1 && lv <= 200;
+  return (
+    <form
+      className="history-monster-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) onSave({ name: name.trim().replace(/\s+/g, " "), level: lv });
+      }}
+      onKeyDown={(e) => e.key === "Escape" && onCancel()}
+    >
+      <label>
+        Name
+        <input value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={30} />
+      </label>
+      <label>
+        Lv.
+        <input className="history-level-input" value={level} onChange={(e) => setLevel(e.target.value)} inputMode="numeric" maxLength={3} />
+      </label>
+      <button type="submit" disabled={!valid}>
+        Save
+      </button>
+      <button type="button" className="history-danger" onClick={onRemove}>
+        Remove
+      </button>
+      <button type="button" onClick={onCancel}>
+        Cancel
+      </button>
+    </form>
   );
 }
 
