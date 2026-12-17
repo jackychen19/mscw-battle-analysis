@@ -3,7 +3,7 @@
 //! fought. Player and pet tags have no level, so they never match.
 
 use crate::capture::{RectPx, TextBox};
-use crate::stats::Monster;
+use crate::stats::{Monster, without_stray_capital};
 
 /// Share of the window's height searched, from the top: above the status bar.
 const SEARCHED: f64 = 0.85;
@@ -91,7 +91,7 @@ fn monster_name(text: &str) -> Option<String> {
     let ok = text.chars().all(|c| c.is_alphabetic() || " .'-".contains(c));
     let letters = text.chars().filter(|c| c.is_alphabetic()).count();
     let capital = text.chars().next().is_some_and(char::is_uppercase);
-    (ok && capital && letters >= 3 && text.len() <= 30).then(|| text.split_whitespace().collect::<Vec<_>>().join(" "))
+    (ok && capital && letters >= 3 && text.len() <= 30).then(|| text.split_whitespace().map(without_stray_capital).collect::<Vec<_>>().join(" "))
 }
 
 #[cfg(test)]
@@ -116,6 +116,8 @@ mod tests {
         // The two boxes read separately.
         let split = vec![b("LV, 20", 420.0, 390.0, 52.0, 20.0), b("Stirge", 475.0, 392.0, 67.0, 22.0)];
         assert_eq!(read(split), vec![("Stirge".into(), 20)]);
+        // The box's edge read as a capital in front.
+        assert_eq!(read(vec![b("Lv. 27 TEvil Eye", 400.0, 300.0, 140.0, 31.0)]), vec![("Evil Eye".into(), 27)]);
     }
 
     #[test]

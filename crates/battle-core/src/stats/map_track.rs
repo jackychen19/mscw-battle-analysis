@@ -20,7 +20,21 @@ impl MapName {
 
 fn same_text(a: &str, b: &str) -> bool {
     let (a, b): (Vec<&str>, Vec<&str>) = (a.split_whitespace().collect(), b.split_whitespace().collect());
-    a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a == b || one_letter_apart(a, b))
+    a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a == b || one_letter_apart(a, b) || misread_numeral(a, b))
+}
+
+/// A Roman numeral's `I`s read as `!` or `|` (`!!`, `I!` or `!` for `II`): such
+/// a word may be any numeral of I's about as long. Clean ones are compared as
+/// they are, so `Dungeon I` and `Dungeon II` stay apart.
+fn misread_numeral(a: &str, b: &str) -> bool {
+    let unsure = |w: &str| w.chars().all(|c| "I!|l".contains(c)) && w.contains(['!', '|']);
+    let numeral = |w: &str| !w.is_empty() && w.chars().all(|c| c == 'I');
+    (unsure(a) && (numeral(b) || unsure(b)) || unsure(b) && numeral(a)) && a.len().abs_diff(b.len()) <= 1
+}
+
+/// Whether a name has a mark no map's name has, `!` or `|`: a misread.
+fn misread(map: &MapName) -> bool {
+    [&map.area, &map.name].iter().any(|t| t.contains(['!', '|']))
 }
 
 /// Two words of at least 4 letters with one letter changed, added or missing.
@@ -37,9 +51,10 @@ fn one_letter_apart(a: &str, b: &str) -> bool {
     a.get(rest_of_a..).unwrap_or_default() == &b[(same_start + 1).min(b.len())..]
 }
 
-/// For each name in `seen` (with a weight), the heaviest spelling of that map.
+/// For each name in `seen` (with a weight), the heaviest spelling of that map,
+/// one without misread marks if there is one.
 pub(crate) fn best_spelling<'a>(map: &'a MapName, seen: &'a [(MapName, u64)]) -> &'a MapName {
-    seen.iter().filter(|(m, _)| m.same_place(map)).max_by_key(|(_, weight)| *weight).map_or(map, |(m, _)| m)
+    seen.iter().filter(|(m, _)| m.same_place(map)).max_by_key(|(m, weight)| (!misread(m), *weight)).map_or(map, |(m, _)| m)
 }
 
 /// Adds `weight` to `map`'s entry.
@@ -83,17 +98,30 @@ impl Monster {
         same_text(&self.name.replace('.', ""), &other.name.replace('.', ""))
     }
 
-    /// The same name with its start lost (`Wraith` for `Jr. Wraith`) or a tiny
-    /// word misread. Only at the same level: there are real Wraiths too.
+    /// The same name with its start or end lost (`Wraith` for `Jr. Wraith`,
+    /// `Evil` for `Evil Eye`), a stray capital in front (`TEvil`) or a tiny word
+    /// misread. Only at the same level: there are real Wraiths too.
     fn same_but_shortened(&self, other: &Monster) -> bool {
-        let words = |m: &Monster| m.name.replace('.', "").split_whitespace().map(String::from).collect::<Vec<_>>();
+        let words = |m: &Monster| m.name.replace('.', "").split_whitespace().map(without_stray_capital).collect::<Vec<_>>();
         let (a, b) = (words(self), words(other));
         let tiny = |w: &String| w.chars().count() <= 2;
         self.level == other.level
             && (a.ends_with(&b)
                 || b.ends_with(&a)
+                || a.starts_with(&b)
+                || b.starts_with(&a)
                 || a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a == b || tiny(a) && tiny(b)))
     }
+}
+
+/// `TEvil` → `Evil`: the edge of a tag's box read as a capital. No monster's
+/// name has a word starting with two capitals and going on in lower case.
+pub(crate) fn without_stray_capital(word: &str) -> String {
+    let c: Vec<char> = word.chars().collect();
+    if c.len() >= 4 && c[0].is_uppercase() && c[1].is_uppercase() && c[2..].iter().all(|c| c.is_lowercase()) {
+        return c[1..].iter().collect();
+    }
+    word.into()
 }
 
 /// Adds up sightings so each monster is listed once, misread names and levels
@@ -350,6 +378,23 @@ mod tests {
     }
 
     #[test]
+    fn a_numeral_read_as_marks_is_still_that_map() {
+        // As read on Deep Ant Tunnel II.
+        let mut t = MapTracker::default();
+        let reads = ["Deep Ant Tunnel II", "Deep Ant Tunnel II", "Deep Ant Tunnel !!", "Deep Ant Tunnel !!", "Deep Ant Tunne! I!", "Deep Ant Tunnel !"];
+        for (i, name) in reads.iter().enumerate() {
+            t.feed(map(name), (i as u64 + 1) * 3 * SEC, 10 * i as u64);
+        }
+        assert_eq!(split(t.finish(21 * SEC, 60)), vec![named("Deep Ant Tunnel II", 21, 60)]);
+        // Even when the misreads are the most common.
+        let seen = [(map("Tunnel !!").unwrap(), 9), (map("Tunnel II").unwrap(), 1)];
+        assert_eq!(best_spelling(&seen[0].0, &seen).name, "Tunnel II");
+        let same = |a: &str, b: &str| map(a).unwrap().same_place(&map(b).unwrap());
+        assert!(!same("Dungeon I", "Dungeon II"));
+        assert!(!same("Tunnel !!", "Tunnel IV"));
+    }
+
+    #[test]
     fn same_place_allows_one_wrong_letter_per_long_word() {
         let same = |a: &str, b: &str| map(a).unwrap().same_place(&map(b).unwrap());
         assert!(same("Transfer Area", "Transter Area"));
@@ -403,6 +448,9 @@ mod tests {
         assert_eq!(tally(&both)[0], seen("Jr. Wraith", 34, 8));
         assert_eq!(tally(&both)[1], seen("Wraith", 48, 5));
         assert_eq!(tally(&both).len(), 2);
+        // Deep Ant Tunnel II: a stray capital in front, and the end lost.
+        let evil = [seen("Evil Eye", 27, 4), seen("TEvil", 27, 1), seen("Zombie Mushroom", 24, 2)];
+        assert_eq!(tally(&evil), vec![seen("Evil Eye", 27, 5), seen("Zombie Mushroom", 24, 2)]);
     }
 
     fn by_party(stays: Vec<MapStay>) -> Vec<(Option<String>, Option<u32>, u64, u64)> {
