@@ -145,6 +145,49 @@ html.history-window body {
   color: var(--footer);
 }
 
+.history-delete {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--footer);
+  font: 900 14px var(--font);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.history-delete:hover {
+  background: #5a1f1f;
+  color: #ffd6d6;
+}
+
+.history-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.history-confirm span {
+  flex: 1;
+}
+
+.history-confirm button {
+  padding: 4px 10px;
+  border: 1px solid #5c636c;
+  border-radius: 6px;
+  background: #3d444d;
+  color: #fff;
+  font: 800 12px var(--font);
+  cursor: pointer;
+}
+
+.history-confirm .history-danger {
+  border-color: #b03a3a;
+  background: #8c2a2a;
+}
+
 .history label {
   margin-top: 12px;
   display: flex;

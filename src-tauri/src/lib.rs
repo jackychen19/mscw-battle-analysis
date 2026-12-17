@@ -34,6 +34,7 @@ pub fn run() {
             commands::session_command,
             commands::open_history,
             commands::get_history,
+            commands::delete_session,
             commands::open_calibration,
             commands::setup_status,
             commands::request_permission,

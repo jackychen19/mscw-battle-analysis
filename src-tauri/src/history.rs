@@ -71,11 +71,23 @@ impl SavedSession {
     }
 }
 
+fn path_of(dir: &Path, started_at: u64) -> PathBuf {
+    dir.join("sessions").join(format!("{started_at}.json"))
+}
+
+/// Deletes the session that started at `started_at`, for good.
+pub fn delete(dir: &Path, started_at: u64) -> Result<(), String> {
+    match std::fs::remove_file(path_of(dir, started_at)) {
+        // Already gone: what was asked for.
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
 /// Writes `session` to `<dir>/sessions/<startedAt>.json`.
 pub fn save(dir: &Path, session: &SavedSession) -> Result<PathBuf, String> {
-    let sessions = dir.join("sessions");
-    std::fs::create_dir_all(&sessions).map_err(|e| e.to_string())?;
-    let path = sessions.join(format!("{}.json", session.started_at));
+    std::fs::create_dir_all(dir.join("sessions")).map_err(|e| e.to_string())?;
+    let path = path_of(dir, session.started_at);
     let json = serde_json::to_vec_pretty(session).map_err(|e| e.to_string())?;
     std::fs::write(&path, json).map_err(|e| e.to_string())?;
     Ok(path)
@@ -200,9 +212,13 @@ mod tests {
         old["startedAt"] = 1.into();
         std::fs::write(dir.join("sessions/1.json"), old.to_string()).unwrap();
         let loaded = load(&dir);
+        delete(&dir, 1).unwrap();
+        delete(&dir, 1).unwrap(); // already gone
+        let left: Vec<u64> = load(&dir).unwrap().iter().map(|s| s.started_at).collect();
         std::fs::remove_dir_all(&dir).unwrap();
         let mut entries: Vec<Entry> = loaded.unwrap().into_iter().map(Entry::from).collect();
         entries.sort_by_key(|e| std::cmp::Reverse(e.started_at));
+        assert_eq!(left, vec![saved.started_at], "only the deleted one is gone");
         assert_eq!(entries.len(), 2);
         assert_eq!((entries[0].started_at, entries[0].exp_gained, entries[0].level), (1_760_000_000_000, 5_000, 30));
         assert!((entries[0].pct_gained.unwrap() - 5.0).abs() < 1e-9);

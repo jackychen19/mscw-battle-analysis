@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -173,9 +173,24 @@ pub fn open_history(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_history(state: State<'_, Mutex<AppState>>) -> Result<History, String> {
-    // Read the files without holding the session lock.
-    let dir = state.lock().unwrap().history_dir.clone().ok_or("history isn't ready yet")?;
-    let sessions = history::load(&dir)?;
+    load_history(&history_dir(&state)?)
+}
+
+/// Deletes one saved session; returns what's left.
+#[tauri::command]
+pub fn delete_session(state: State<'_, Mutex<AppState>>, started_at: u64) -> Result<History, String> {
+    let dir = history_dir(&state)?;
+    history::delete(&dir, started_at)?;
+    load_history(&dir)
+}
+
+/// Cloned, so files are handled without holding the session lock.
+fn history_dir(state: &Mutex<AppState>) -> Result<PathBuf, String> {
+    state.lock().unwrap().history_dir.clone().ok_or_else(|| "history isn't ready yet".into())
+}
+
+fn load_history(dir: &Path) -> Result<History, String> {
+    let sessions = history::load(dir)?;
     Ok(summarize(sessions.into_iter().map(Entry::from).collect()))
 }
 

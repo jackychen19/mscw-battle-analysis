@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { getHistory } from "../api";
+import { deleteSession, getHistory } from "../api";
 import { formatDate, formatInt, formatRoughDuration } from "../format";
 import type { HistoryData, SessionGroup, SessionRow } from "../types";
 
@@ -34,6 +34,16 @@ export function History() {
     return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
 
+  const onDelete = (startedAt: number) => {
+    deleteSession(startedAt).then(
+      (d) => {
+        setData(d);
+        setError(null);
+      },
+      (e) => setError(`Couldn't delete the session: ${String(e)}`),
+    );
+  };
+
   if (data === null) return <div className="history">{error ? <div className="error">{error}</div> : "Loading…"}</div>;
 
   // Open on the best map, or on everything while no maps are recorded.
@@ -61,6 +71,7 @@ export function History() {
             showMaps={!group && data.maps.some((g) => g.map !== null)}
             showShort={showShort}
             onShowShort={setShowShort}
+            onDelete={onDelete}
           />
         </div>
       )}
@@ -86,9 +97,10 @@ interface DetailsProps {
   showMaps: boolean;
   showShort: boolean;
   onShowShort: (show: boolean) => void;
+  onDelete: (startedAt: number) => void;
 }
 
-function Details({ title, group, showMaps, showShort, onShowShort }: DetailsProps) {
+function Details({ title, group, showMaps, showShort, onShowShort, onDelete }: DetailsProps) {
   const { projected } = group;
   const short = projected ? 0 : group.sessions.length - group.ratedCount;
   const rows = showShort || projected ? group.sessions : group.sessions.filter((s) => !s.short);
@@ -112,11 +124,12 @@ function Details({ title, group, showMaps, showShort, onShowShort }: DetailsProp
               <th>Duration</th>
               <th>EXP</th>
               <th>EXP/hr</th>
+              <th aria-label="Delete" />
             </tr>
           </thead>
           <tbody>
             {rows.map((s) => (
-              <Session key={s.startedAt} session={s} showMap={showMaps} />
+              <Session key={s.startedAt} session={s} showMap={showMaps} onDelete={() => onDelete(s.startedAt)} />
             ))}
           </tbody>
         </table>
@@ -140,7 +153,25 @@ function Total({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Session({ session: s, showMap }: { session: SessionRow; showMap: boolean }) {
+function Session({ session: s, showMap, onDelete }: { session: SessionRow; showMap: boolean; onDelete: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  if (confirming) {
+    return (
+      <tr>
+        <td colSpan={showMap ? 7 : 6}>
+          <div className="history-confirm">
+            <span>Delete the {formatDate(s.startedAt)} session? It&apos;s removed from every map and can&apos;t be undone.</span>
+            <button onClick={() => setConfirming(false)} autoFocus>
+              Keep
+            </button>
+            <button className="history-danger" onClick={onDelete}>
+              Delete
+            </button>
+          </div>
+        </td>
+      </tr>
+    );
+  }
   return (
     <tr className={s.short ? "history-short" : undefined}>
       <td>{formatDate(s.startedAt)}</td>
@@ -152,6 +183,11 @@ function Session({ session: s, showMap }: { session: SessionRow; showMap: boolea
         {formatInt(s.expGained)}
       </td>
       <td>{rate(s.expPerHour, s.short)}</td>
+      <td>
+        <button className="history-delete" aria-label={`Delete the ${formatDate(s.startedAt)} session`} title="Delete" onClick={() => setConfirming(true)}>
+          ×
+        </button>
+      </td>
     </tr>
   );
 }

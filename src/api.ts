@@ -1,6 +1,6 @@
 import type { HistoryData, Image, Permission, RectPt, Regions, Missing, Sample, SessionCommand, SetupStatus, View, WindowInfo } from "./types";
 import { mockBackend, mockSetup } from "./mock/backend";
-import { mockHistory } from "./mock/history";
+import { mockDeleteSession, mockHistory } from "./mock/history";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -55,7 +55,12 @@ const tauriSetup: Setup = {
 export const setup: Setup = inTauri ? tauriSetup : mockSetup;
 
 export async function getHistory(): Promise<HistoryData> {
-  return inTauri ? invoke<HistoryData>("get_history") : mockHistory;
+  return inTauri ? invoke<HistoryData>("get_history") : mockHistory();
+}
+
+/** Deletes a saved session for good; resolves to what's left. */
+export async function deleteSession(startedAt: number): Promise<HistoryData> {
+  return inTauri ? invoke<HistoryData>("delete_session", { startedAt }) : mockDeleteSession(startedAt);
 }
 
 export async function openHistory(): Promise<void> {
