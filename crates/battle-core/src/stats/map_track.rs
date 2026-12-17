@@ -9,6 +9,47 @@ pub struct MapName {
     pub name: String,
 }
 
+impl MapName {
+    /// Whether `other` is this map, give or take a misread letter
+    /// (`Transter Area`). Only longer words may differ, and never digits:
+    /// `Area 1` and `Area 2` are different maps.
+    pub fn same_place(&self, other: &MapName) -> bool {
+        same_text(&self.area, &other.area) && same_text(&self.name, &other.name)
+    }
+}
+
+fn same_text(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<&str>, Vec<&str>) = (a.split_whitespace().collect(), b.split_whitespace().collect());
+    a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a == b || one_letter_apart(a, b))
+}
+
+/// Two words of at least 4 letters with one letter changed, added or missing.
+fn one_letter_apart(a: &str, b: &str) -> bool {
+    let (mut a, mut b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len() > b.len() {
+        std::mem::swap(&mut a, &mut b);
+    }
+    if a.len() < 4 || b.len() - a.len() > 1 || a.iter().chain(&b).any(char::is_ascii_digit) {
+        return false;
+    }
+    let same_start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let rest_of_a = same_start + usize::from(a.len() == b.len());
+    a.get(rest_of_a..).unwrap_or_default() == &b[(same_start + 1).min(b.len())..]
+}
+
+/// For each name in `seen` (with a weight), the heaviest spelling of that map.
+pub(crate) fn best_spelling<'a>(map: &'a MapName, seen: &'a [(MapName, u64)]) -> &'a MapName {
+    seen.iter().filter(|(m, _)| m.same_place(map)).max_by_key(|(_, weight)| *weight).map_or(map, |(m, _)| m)
+}
+
+/// Adds `weight` to `map`'s entry.
+pub(crate) fn add_spelling(seen: &mut Vec<(MapName, u64)>, map: &MapName, weight: u64) {
+    match seen.iter_mut().find(|(m, _)| m == map) {
+        Some((_, w)) => *w += weight,
+        None => seen.push((map.clone(), weight)),
+    }
+}
+
 /// A session's active time and EXP on one map, all visits together.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +77,8 @@ pub struct MapTracker {
     /// Totals credited so far.
     credited_ms: u64,
     credited_exp: u64,
+    /// Every spelling read, and how often.
+    spellings: Vec<(MapName, u64)>,
 }
 
 impl MapTracker {
@@ -45,8 +88,10 @@ impl MapTracker {
             self.pending = None;
             return;
         };
-        if self.current.as_ref() != Some(&map) {
-            if self.pending.as_ref() != Some(&map) {
+        add_spelling(&mut self.spellings, &map, 1);
+        let is = |known: &Option<MapName>| known.as_ref().is_some_and(|m| m.same_place(&map));
+        if !is(&self.current) {
+            if !is(&self.pending) {
                 self.pending = Some(map);
                 return;
             }
@@ -54,7 +99,7 @@ impl MapTracker {
             self.credit(short.then(|| map.clone()), active_ms, exp);
             self.current = Some(map);
         } else {
-            self.credit(Some(map), active_ms, exp);
+            self.credit(self.current.clone(), active_ms, exp);
         }
         self.pending = None;
     }
@@ -64,6 +109,9 @@ impl MapTracker {
         let mut done = self.clone();
         let short = active_ms.saturating_sub(done.credited_ms) <= MAX_GAP_MS;
         done.credit(done.current.clone().filter(|_| short), active_ms, exp);
+        for map in done.stays.iter_mut().filter_map(|s| s.map.as_mut()) {
+            *map = best_spelling(map, &done.spellings).clone();
+        }
         done.stays
     }
 
@@ -74,7 +122,11 @@ impl MapTracker {
         if ms == 0 && gained == 0 {
             return;
         }
-        match self.stays.iter_mut().find(|s| s.map == map) {
+        let same = |s: &MapStay| match (&s.map, &map) {
+            (Some(a), Some(b)) => a.same_place(b),
+            (a, b) => a == b,
+        };
+        match self.stays.iter_mut().find(|s| same(s)) {
             Some(s) => {
                 s.active_ms += ms;
                 s.exp_gained += gained;
@@ -153,6 +205,29 @@ mod tests {
         t.feed(map("a"), 3 * SEC, 0);
         t.feed(map("a"), 6 * SEC, 0);
         assert_eq!(split(t.finish(600 * SEC, 700)), vec![named("a", 6, 0), (None, 594, 700)]);
+    }
+
+    #[test]
+    fn a_misspelled_map_is_still_that_map() {
+        let mut t = MapTracker::default();
+        for (i, name) in ["Transter Area", "Transter Area", "Transfer Area", "Transfer Area", "Transfer Area"].iter().enumerate() {
+            t.feed(map(name), (i as u64 + 1) * 3 * SEC, 10 * i as u64);
+        }
+        assert_eq!(split(t.finish(18 * SEC, 60)), vec![named("Transfer Area", 18, 60)]);
+    }
+
+    #[test]
+    fn same_place_allows_one_wrong_letter_per_long_word() {
+        let same = |a: &str, b: &str| map(a).unwrap().same_place(&map(b).unwrap());
+        assert!(same("Transfer Area", "Transter Area"));
+        assert!(same("Transfer Area", "Transfe Area"));
+        assert!(same("Transfer Area", "ransfer Area"));
+        assert!(same("Transfer Area", "Transferr Area"));
+        assert!(!same("Area 1", "Area 2"));
+        assert!(!same("Line1", "Line2"));
+        assert!(!same("Dungeon I", "Dungeon II"));
+        assert!(!same("West Field", "East Field"));
+        assert!(!same("Transfer Area", "Transfer"));
     }
 
     #[test]

@@ -17,6 +17,7 @@ mod tests;
 pub use engine::{Command, Observation, Session, SessionConfig, SessionState, TransitionError};
 pub use filter::ReadingFilter;
 pub use level::{LevelTable, MaxEstimator, MaxExp};
+pub(crate) use map_track::{add_spelling, best_spelling};
 pub use map_track::{MapName, MapStay, MapTracker};
 pub use meso_track::{DEFAULT_FRESHNESS_TOLERANCE, MesoTracker, Update};
 pub use reading::{ExpReading, Line, LineKind};

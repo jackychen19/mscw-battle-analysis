@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::stats::{ExpReading, MapName, MapStay};
+use crate::stats::{ExpReading, MapName, MapStay, add_spelling, best_spelling};
 
 /// Sessions with less active time than this only give a rough rate (a few lucky
 /// or idle minutes say little about an hour), so they count toward a map's
@@ -119,7 +119,8 @@ pub fn pct_gained(start: ExpReading, end: ExpReading, exp_gained: u64) -> Option
     Some(exp_gained as f64 * f64::from(best.pct_hundredths) / 100.0 / best.exp as f64)
 }
 
-pub fn summarize(entries: Vec<Entry>) -> History {
+pub fn summarize(mut entries: Vec<Entry>) -> History {
+    merge_spellings(&mut entries);
     let mut maps: Vec<(Option<MapName>, Vec<Entry>)> = Vec::new();
     for e in entries.iter().flat_map(Entry::per_map) {
         match maps.iter_mut().find(|(map, _)| *map == e.map) {
@@ -133,6 +134,32 @@ pub fn summarize(entries: Vec<Entry>) -> History {
         (a.map.is_none(), a.projected).cmp(&(b.map.is_none(), b.projected)).then(rate(b).total_cmp(&rate(a)))
     });
     History { all: group(None, entries), maps }
+}
+
+/// Gives each map one spelling everywhere (the one with the most time), and
+/// each session one stay per map.
+fn merge_spellings(entries: &mut [Entry]) {
+    let mut seen = Vec::new();
+    for s in entries.iter().flat_map(|e| &e.stays) {
+        if let Some(map) = &s.map {
+            add_spelling(&mut seen, map, s.active_ms);
+        }
+    }
+    for e in entries.iter_mut().filter(|e| !e.stays.is_empty()) {
+        let mut stays: Vec<MapStay> = Vec::new();
+        for s in &e.stays {
+            let map = s.map.as_ref().map(|m| best_spelling(m, &seen).clone());
+            match stays.iter_mut().find(|known| known.map == map) {
+                Some(known) => {
+                    known.active_ms += s.active_ms;
+                    known.exp_gained += s.exp_gained;
+                }
+                None => stays.push(MapStay { map, ..*s }),
+            }
+        }
+        e.map = main_map(&stays);
+        e.stays = stays;
+    }
 }
 
 fn group(map: Option<MapName>, mut entries: Vec<Entry>) -> Group {
@@ -260,6 +287,23 @@ mod tests {
         // The whole session stays one row overall, under its main map.
         assert_eq!((h.all.sessions.len(), h.all.rated_ms), (1, 16 * MIN));
         assert_eq!(h.all.sessions[0].entry.map.as_ref().unwrap().name, "hunt");
+    }
+
+    #[test]
+    fn misspelled_maps_are_merged() {
+        let stay = |name: &str, minutes: u64, exp_gained| MapStay {
+            map: Some(MapName { area: "Kerning City Subway".into(), name: name.into() }),
+            active_ms: minutes * MIN,
+            exp_gained,
+        };
+        let (mut a, mut b) = (entry(1, 10, 5_000, None), entry(2, 2, 900, None));
+        a.stays = vec![stay("Transfer Area", 9, 4_000), stay("Transter Area", 1, 1_000)];
+        b.stays = vec![stay("Transter Area", 2, 900)];
+        let h = summarize(vec![a, b]);
+        assert_eq!(h.maps.len(), 1);
+        assert_eq!(h.maps[0].map.as_ref().unwrap().name, "Transfer Area");
+        assert_eq!(h.maps[0].sessions.len(), 2);
+        close(h.maps[0].exp_per_hour, 30_000.0);
     }
 
     #[test]
