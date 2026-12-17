@@ -7,6 +7,13 @@ use tauri::{WebviewWindow, Window};
 pub trait FloatingWindow {
     fn make_floating(&self, window: &WebviewWindow) -> tauri::Result<()>;
 
+    /// Where the cursor is over the panel, in points from its top-left; `None`
+    /// when it's elsewhere, or when the page gets hover events by itself.
+    /// Call on the main thread.
+    fn cursor_over(&self, _window: &WebviewWindow) -> tauri::Result<Option<(f64, f64)>> {
+        Ok(None)
+    }
+
     /// Undoes whatever must not outlive the window; call when it's asked to close.
     fn before_close(&self, _window: &Window) -> tauri::Result<()> {
         Ok(())
@@ -140,6 +147,16 @@ mod macos {
                 );
             }
             Ok(())
+        }
+
+        /// WebKit only tracks hovering in the key window, which this panel never is.
+        fn cursor_over(&self, window: &WebviewWindow) -> tauri::Result<Option<(f64, f64)>> {
+            let ptr = window.ns_window()? as *const NSWindow;
+            // SAFETY: `ptr` is the live NSWindow behind `window`, on the main thread.
+            let (at, size) = unsafe { ((*ptr).mouseLocationOutsideOfEventStream(), (*ptr).frame().size) };
+            // AppKit counts from the bottom-left. The panel has no title bar.
+            let (x, y) = (at.x, size.height - at.y);
+            Ok(((0.0..size.width).contains(&x) && (0.0..size.height).contains(&y)).then_some((x, y)))
         }
 
         /// Back to the original class before the webview is torn down: under the

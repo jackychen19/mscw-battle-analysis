@@ -69,13 +69,25 @@ html.calibrate body {
   cursor: pointer;
 }
 
-.calib button.selected {
+.calib button:hover:not(:disabled),
+.calib select:hover {
+  border-color: #a9b0b8;
+  background: #586270;
+}
+
+.calib button.selected,
+.calib button.selected:hover:not(:disabled) {
   border-color: #fff;
 }
 
 .calib button.primary {
   background: #79b534;
   border-color: #4d7a18;
+}
+
+.calib button.primary:hover:not(:disabled) {
+  border-color: #a4d65e;
+  background: #8cc945;
 }
 
 .calib button:disabled {

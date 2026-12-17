@@ -62,8 +62,10 @@ html.history-window body {
   cursor: pointer;
 }
 
-.history-group:hover { background: #252b32; }
+.history-group { transition: background 0.12s ease; }
+.history-group:hover { background: #2a313a; }
 .history-group[aria-pressed="true"] { background: #343c46; }
+.history-group[aria-pressed="true"]:hover { background: #3d4651; }
 .history-group:focus-visible { outline-offset: -2px; }
 
 .history-group small {
@@ -183,9 +185,28 @@ html.history-window body {
   cursor: pointer;
 }
 
+.history-confirm button:hover {
+  border-color: #a9b0b8;
+  background: #525b66;
+}
+
 .history-confirm .history-danger {
   border-color: #b03a3a;
   background: #8c2a2a;
+}
+
+.history-confirm .history-danger:hover {
+  border-color: #ff8a8a;
+  background: #b03a3a;
+}
+
+.history label:hover {
+  color: var(--title);
+}
+
+.history label,
+.history label input {
+  cursor: pointer;
 }
 
 .history label {

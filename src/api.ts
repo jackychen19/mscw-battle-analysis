@@ -86,6 +86,11 @@ export async function openCalibration(): Promise<void> {
   await invoke("open_calibration");
 }
 
+/** The cursor's `[x, y]` in the panel, or null when it's elsewhere. */
+export async function panelCursor(): Promise<[number, number] | null> {
+  return invoke("panel_cursor");
+}
+
 export async function closeWindow(): Promise<void> {
   if (!inTauri) return;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");

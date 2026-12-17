@@ -8,12 +8,13 @@ use battle_core::history::{summarize, Entry, History};
 use battle_core::stats::{Command, MapName, Observation, Session, SessionConfig, SessionState, Snapshot};
 use serde::Serialize;
 use tauri::ipc::Response;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::capture::{self, Permission};
 use crate::history::{self, SavedSession};
 use crate::live::{CaptureStatus, Capturer, Tick};
 use crate::mock_feed::MockFeed;
+use crate::window;
 
 pub struct AppState {
     origin: Instant,
@@ -162,6 +163,13 @@ pub fn session_command(state: State<'_, Mutex<AppState>>, command: &str) -> Resu
         other => return Err(format!("unknown command {other:?}")),
     }
     Ok(app.view())
+}
+
+/// Where the cursor is over the panel, for hover effects (see
+/// [`window::FloatingWindow::cursor_over`]). Not `async`, so it runs on the main thread.
+#[tauri::command]
+pub fn panel_cursor(window: WebviewWindow) -> Result<Option<(f64, f64)>, String> {
+    window::platform().cursor_over(&window).map_err(|e| e.to_string())
 }
 
 // ---- History window ----

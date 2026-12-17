@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { backend, fitWindowHeight, inTauri } from "./api";
 import { Panel } from "./components/Panel";
+import { trackHover } from "./hover";
 import { DevStateSwitcher } from "./mock/DevStateSwitcher";
 import type { SessionCommand, View } from "./types";
 
@@ -22,6 +23,8 @@ export default function App() {
     const id = setInterval(refresh, POLL_MS);
     return () => clearInterval(id);
   }, [refresh]);
+
+  useEffect(() => (inTauri ? trackHover() : undefined), []);
 
   // Keep the native window exactly as tall as the panel.
   const hasView = view !== null;
