@@ -61,6 +61,10 @@ pub struct MapStay {
     /// Monsters fought there, most seen first. Missing from older sessions.
     #[serde(default)]
     pub monsters: Vec<Monster>,
+    /// How many were in the party, 1 for solo. A session has a stay per map and
+    /// party size. `None` in older sessions, and when it couldn't be told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<u32>,
 }
 
 /// A monster seen with its tag up, which the game only shows while it's being
@@ -150,6 +154,9 @@ pub struct MapTracker {
     spellings: Vec<(MapName, u64)>,
     /// Monsters seen since then, credited along with the time.
     sightings: Vec<Monster>,
+    /// The party's size, and a new size read once (it must be read twice).
+    party: Option<u32>,
+    pending_party: Option<u32>,
 }
 
 impl MapTracker {
@@ -180,11 +187,35 @@ impl MapTracker {
         self.sightings.extend(monsters);
     }
 
+    /// The party's size right now, 1 for solo. Time and EXP so far go to the
+    /// size before a change.
+    pub fn party(&mut self, size: u32, active_ms: u64, exp: u64) {
+        if self.party == Some(size) {
+            self.pending_party = None;
+            return;
+        }
+        // The first reading is taken as it is: nothing to go wrong against.
+        if self.party.is_some() && self.pending_party != Some(size) {
+            self.pending_party = Some(size);
+            return;
+        }
+        if self.party.is_some() {
+            self.credit_current(active_ms, exp);
+        }
+        self.party = Some(size);
+        self.pending_party = None;
+    }
+
+    fn credit_current(&mut self, active_ms: u64, exp: u64) {
+        let short = active_ms.saturating_sub(self.credited_ms) <= MAX_GAP_MS;
+        self.credit(self.current.clone().filter(|_| short), active_ms, exp);
+    }
+
     /// The split as of the session's end; adds up to its totals.
     pub fn finish(&self, active_ms: u64, exp: u64) -> Vec<MapStay> {
         let mut done = self.clone();
-        let short = active_ms.saturating_sub(done.credited_ms) <= MAX_GAP_MS;
-        done.credit(done.current.clone().filter(|_| short), active_ms, exp);
+        done.credit_current(active_ms, exp);
+        done.place_unknown_party();
         for stay in &mut done.stays {
             if let Some(map) = &mut stay.map {
                 *map = best_spelling(map, &done.spellings).clone();
@@ -202,18 +233,39 @@ impl MapTracker {
             return;
         }
         let monsters = std::mem::take(&mut self.sightings);
-        let same = |s: &MapStay| match (&s.map, &map) {
-            (Some(a), Some(b)) => a.same_place(b),
-            (a, b) => a == b,
-        };
-        match self.stays.iter_mut().find(|s| same(s)) {
+        let party = self.party;
+        match self.stays.iter_mut().find(|s| same_map(&s.map, &map) && s.party == party) {
             Some(s) => {
                 s.active_ms += ms;
                 s.exp_gained += gained;
                 s.monsters.extend(monsters);
             }
-            None => self.stays.push(MapStay { map, active_ms: ms, exp_gained: gained, monsters }),
+            None => self.stays.push(MapStay { map, active_ms: ms, exp_gained: gained, monsters, party }),
         }
+    }
+
+    /// The seconds before the party was first read go to the map's first
+    /// stay with a known party, which they came just before.
+    fn place_unknown_party(&mut self) {
+        let (unknown, mut known): (Vec<MapStay>, Vec<MapStay>) = std::mem::take(&mut self.stays).into_iter().partition(|s| s.party.is_none());
+        for u in unknown {
+            match known.iter_mut().find(|k| same_map(&k.map, &u.map)) {
+                Some(k) => {
+                    k.active_ms += u.active_ms;
+                    k.exp_gained += u.exp_gained;
+                    k.monsters.extend(u.monsters);
+                }
+                None => known.push(u),
+            }
+        }
+        self.stays = known;
+    }
+}
+
+fn same_map(a: &Option<MapName>, b: &Option<MapName>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.same_place(b),
+        (a, b) => a == b,
     }
 }
 
@@ -351,6 +403,38 @@ mod tests {
         assert_eq!(tally(&both)[0], seen("Jr. Wraith", 34, 8));
         assert_eq!(tally(&both)[1], seen("Wraith", 48, 5));
         assert_eq!(tally(&both).len(), 2);
+    }
+
+    fn by_party(stays: Vec<MapStay>) -> Vec<(Option<String>, Option<u32>, u64, u64)> {
+        stays.into_iter().map(|s| (s.map.map(|m| m.name), s.party, s.active_ms / SEC, s.exp_gained)).collect()
+    }
+
+    #[test]
+    fn splits_a_map_by_party_size() {
+        let mut t = MapTracker::default();
+        t.feed(map("a"), 3 * SEC, 0);
+        t.feed(map("a"), 6 * SEC, 10);
+        t.party(1, 7 * SEC, 10); // the first read: taken at once, and the start goes with it
+        t.feed(map("a"), 9 * SEC, 30);
+        t.party(2, 13 * SEC, 50); // read once: not yet
+        t.feed(map("a"), 15 * SEC, 60);
+        t.party(2, 19 * SEC, 90); // twice: from here on
+        t.feed(map("a"), 21 * SEC, 100);
+        t.party(1, 25 * SEC, 120); // a party bar hidden once
+        t.party(2, 31 * SEC, 150);
+        t.feed(map("a"), 33 * SEC, 160);
+        assert_eq!(
+            by_party(t.finish(40 * SEC, 200)),
+            vec![(Some("a".into()), Some(1), 19, 90), (Some("a".into()), Some(2), 21, 110)]
+        );
+    }
+
+    #[test]
+    fn a_party_never_read_is_unknown() {
+        let mut t = MapTracker::default();
+        t.feed(map("a"), 3 * SEC, 0);
+        t.feed(map("a"), 6 * SEC, 10);
+        assert_eq!(by_party(t.finish(9 * SEC, 20)), vec![(Some("a".into()), None, 9, 20)]);
     }
 
     #[test]

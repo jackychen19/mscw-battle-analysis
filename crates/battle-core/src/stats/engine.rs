@@ -40,6 +40,8 @@ pub enum Observation {
     Map(Option<MapName>),
     /// Monsters with their tags up right now. Read less often, too.
     Monsters(Vec<Monster>),
+    /// How many are in the party, 1 for solo. Read with the monsters.
+    Party(u32),
     /// Menu, tooltip, loading screen… Skipped, never treated as zero.
     Unreadable,
 }
@@ -205,6 +207,7 @@ impl Session {
             }
             Observation::Map(map) => self.map_tracker.feed(map, self.active_ms(t_ms), self.exp_gained),
             Observation::Monsters(monsters) => self.map_tracker.see(monsters),
+            Observation::Party(size) => self.map_tracker.party(size, self.active_ms(t_ms), self.exp_gained),
             Observation::Unreadable => {}
         }
         self.rolling.record(self.active_ms(t_ms), self.exp_gained, self.meso_gained);

@@ -34,6 +34,9 @@ pub struct Entry {
     pub approximate: bool,
     /// Where most of the time went; `None` when that wasn't recorded.
     pub map: Option<MapName>,
+    /// The party size most of the time was spent in, 1 for solo; `None` when
+    /// that wasn't recorded.
+    pub party: Option<u32>,
     /// The time and EXP per map. Empty for sessions from before maps were read.
     #[serde(skip)]
     pub stays: Vec<MapStay>,
@@ -44,26 +47,94 @@ impl Entry {
         self.active_ms >= MIN_RATED_MS
     }
 
-    /// The session as each of its maps saw it: that map's time and EXP, and
-    /// the percent in proportion to the EXP.
+    /// The percent gained with `exp` of the session's EXP: in proportion.
+    fn pct_of(&self, exp: u64) -> Option<f64> {
+        let share = if self.exp_gained == 0 { 0.0 } else { exp as f64 / self.exp_gained as f64 };
+        self.pct_gained.map(|p| p * share)
+    }
+
+    /// The session as each of its maps saw it: that map's time and EXP (in
+    /// every party size), and the percent in proportion to the EXP.
     fn per_map(&self) -> Vec<Entry> {
         if self.stays.is_empty() {
             return vec![self.clone()];
         }
-        let share = |exp: u64| if self.exp_gained == 0 { 0.0 } else { exp as f64 / self.exp_gained as f64 };
-        self.stays
-            .iter()
-            .filter(|s| s.active_ms >= MIN_STAY_MS)
-            .map(|s| Entry {
-                active_ms: s.active_ms,
-                exp_gained: s.exp_gained,
-                pct_gained: self.pct_gained.map(|p| p * share(s.exp_gained)),
-                map: s.map.clone(),
-                stays: vec![s.clone()],
-                ..*self
+        let mut maps: Vec<Vec<MapStay>> = Vec::new();
+        for s in &self.stays {
+            match maps.iter_mut().find(|m| m[0].map == s.map) {
+                Some(m) => m.push(s.clone()),
+                None => maps.push(vec![s.clone()]),
+            }
+        }
+        maps.into_iter()
+            .map(|stays| {
+                let exp_gained = stays.iter().map(|s| s.exp_gained).sum();
+                Entry {
+                    active_ms: stays.iter().map(|s| s.active_ms).sum(),
+                    exp_gained,
+                    pct_gained: self.pct_of(exp_gained),
+                    map: stays[0].map.clone(),
+                    party: main_party(&stays),
+                    stays,
+                    ..*self
+                }
             })
+            .filter(|e| e.active_ms >= MIN_STAY_MS)
             .collect()
     }
+
+    /// The time, EXP and percent gained in each party size, smallest first.
+    fn per_party(&self) -> Vec<(Option<u32>, Piece)> {
+        if self.stays.is_empty() {
+            return vec![(self.party, Piece::of(self))];
+        }
+        let mut sizes: Vec<(Option<u32>, Piece)> = Vec::new();
+        for s in &self.stays {
+            let piece = Piece { active_ms: s.active_ms, exp: s.exp_gained, pct: self.pct_of(s.exp_gained) };
+            match sizes.iter_mut().find(|(size, _)| *size == s.party) {
+                Some((_, p)) => p.add(&piece),
+                None => sizes.push((s.party, piece)),
+            }
+        }
+        sizes.retain(|(_, p)| p.active_ms >= MIN_STAY_MS);
+        sizes
+    }
+}
+
+/// Some active time, the EXP gained in it and the percent, when known.
+#[derive(Clone, Copy, Debug)]
+struct Piece {
+    active_ms: u64,
+    exp: u64,
+    pct: Option<f64>,
+}
+
+impl Piece {
+    fn of(e: &Entry) -> Self {
+        Self { active_ms: e.active_ms, exp: e.exp_gained, pct: e.pct_gained }
+    }
+
+    fn add(&mut self, other: &Piece) {
+        self.active_ms += other.active_ms;
+        self.exp += other.exp;
+        self.pct = self.pct.zip(other.pct).map(|(a, b)| a + b);
+    }
+
+    fn rated(&self) -> bool {
+        self.active_ms >= MIN_RATED_MS
+    }
+}
+
+/// The party size most of the time went to.
+pub fn main_party(stays: &[MapStay]) -> Option<u32> {
+    let mut sizes: Vec<(Option<u32>, u64)> = Vec::new();
+    for s in stays {
+        match sizes.iter_mut().find(|(size, _)| *size == s.party) {
+            Some((_, ms)) => *ms += s.active_ms,
+            None => sizes.push((s.party, s.active_ms)),
+        }
+    }
+    sizes.into_iter().max_by_key(|(size, ms)| (*ms, size.is_some()))?.0
 }
 
 /// The map a session spent the most time on.
@@ -81,8 +152,48 @@ pub struct Row {
     pub short: bool,
 }
 
-/// Some sessions and their combined rate (total EXP over total time, so long
-/// sessions weigh more).
+/// A combined rate: total EXP over total time, so long sessions weigh more.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rates {
+    /// How many sessions the rates are based on, and their active time.
+    pub rated_count: usize,
+    /// There are only short sessions, so the rates are projected from those.
+    pub projected: bool,
+    pub rated_ms: u64,
+    pub exp_per_hour: Option<f64>,
+    pub pct_per_hour: Option<f64>,
+}
+
+impl Rates {
+    /// Sessions under [`MIN_RATED_MS`] count only when there's nothing longer.
+    fn of(pieces: &[Piece]) -> Self {
+        let projected = !pieces.is_empty() && !pieces.iter().any(Piece::rated);
+        let rated = || pieces.iter().filter(|p| projected || p.rated());
+        let rated_ms = rated().map(|p| p.active_ms).sum();
+        let exp: u64 = rated().map(|p| p.exp).sum();
+        let (pct, pct_ms) = rated().filter_map(|p| Some((p.pct?, p.active_ms))).fold((0.0, 0), |(pct, ms), (p, m)| (pct + p, ms + m));
+        Rates {
+            rated_count: rated().count(),
+            projected,
+            rated_ms,
+            exp_per_hour: per_hour(exp as f64, rated_ms),
+            pct_per_hour: per_hour(pct, pct_ms),
+        }
+    }
+}
+
+/// The rates in one party size.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartyRates {
+    /// 1 for solo; `None` for time when it wasn't recorded.
+    pub party: Option<u32>,
+    #[serde(flatten)]
+    pub rates: Rates,
+}
+
+/// Some sessions and their combined rate.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Group {
@@ -91,13 +202,10 @@ pub struct Group {
     pub monsters: Vec<Monster>,
     /// Newest first, short ones included.
     pub sessions: Vec<Row>,
-    /// How many sessions the rates are based on, and their active time.
-    pub rated_count: usize,
-    /// There are only short sessions, so the rates are projected from those.
-    pub projected: bool,
-    pub rated_ms: u64,
-    pub exp_per_hour: Option<f64>,
-    pub pct_per_hour: Option<f64>,
+    #[serde(flatten)]
+    pub rates: Rates,
+    /// The rates per party size, smallest first, unrecorded last.
+    pub parties: Vec<PartyRates>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -136,8 +244,8 @@ pub fn summarize(mut entries: Vec<Entry>) -> History {
     }
     let mut maps: Vec<Group> = maps.into_iter().map(|(map, list)| group(map, list)).collect();
     maps.sort_by(|a, b| {
-        let rate = |g: &Group| g.exp_per_hour.unwrap_or(-1.0);
-        (a.map.is_none(), a.projected).cmp(&(b.map.is_none(), b.projected)).then(rate(b).total_cmp(&rate(a)))
+        let rate = |g: &Group| g.rates.exp_per_hour.unwrap_or(-1.0);
+        (a.map.is_none(), a.rates.projected).cmp(&(b.map.is_none(), b.rates.projected)).then(rate(b).total_cmp(&rate(a)))
     });
     History { all: group(None, entries), maps }
 }
@@ -155,7 +263,7 @@ fn merge_spellings(entries: &mut [Entry]) {
         let mut stays: Vec<MapStay> = Vec::new();
         for s in &e.stays {
             let map = s.map.as_ref().map(|m| best_spelling(m, &seen).clone());
-            match stays.iter_mut().find(|known| known.map == map) {
+            match stays.iter_mut().find(|known| known.map == map && known.party == s.party) {
                 Some(known) => {
                     known.active_ms += s.active_ms;
                     known.exp_gained += s.exp_gained;
@@ -165,6 +273,7 @@ fn merge_spellings(entries: &mut [Entry]) {
             }
         }
         e.map = main_map(&stays);
+        e.party = main_party(&stays);
         e.stays = stays;
     }
 }
@@ -178,21 +287,19 @@ fn hunted(entries: &[Entry]) -> Vec<Monster> {
 
 fn group(map: Option<MapName>, mut entries: Vec<Entry>) -> Group {
     entries.sort_by_key(|e| std::cmp::Reverse(e.started_at));
-    let projected = !entries.is_empty() && !entries.iter().any(Entry::rated);
-    let rated = || entries.iter().filter(|e| projected || e.rated());
-    let rated_ms = rated().map(|e| e.active_ms).sum();
-    let exp: u64 = rated().map(|e| e.exp_gained).sum();
-    let (pct, pct_ms) = rated()
-        .filter_map(|e| Some((e.pct_gained?, e.active_ms)))
-        .fold((0.0, 0), |(pct, ms), (p, m)| (pct + p, ms + m));
+    let mut parties: Vec<(Option<u32>, Vec<Piece>)> = Vec::new();
+    for (size, piece) in entries.iter().flat_map(Entry::per_party) {
+        match parties.iter_mut().find(|(s, _)| *s == size) {
+            Some((_, pieces)) => pieces.push(piece),
+            None => parties.push((size, vec![piece])),
+        }
+    }
+    parties.sort_by_key(|(size, _)| (size.is_none(), *size));
     Group {
         monsters: if map.is_some() { hunted(&entries) } else { Vec::new() },
         map,
-        rated_count: rated().count(),
-        rated_ms,
-        projected,
-        exp_per_hour: per_hour(exp as f64, rated_ms),
-        pct_per_hour: per_hour(pct, pct_ms),
+        rates: Rates::of(&entries.iter().map(Piece::of).collect::<Vec<_>>()),
+        parties: parties.into_iter().map(|(party, pieces)| PartyRates { party, rates: Rates::of(&pieces) }).collect(),
         sessions: entries
             .into_iter()
             .map(|entry| Row {
@@ -223,6 +330,7 @@ mod tests {
             pct_gained: Some(exp_gained as f64 / 1_000.0),
             approximate: false,
             map: map.map(|name| MapName { area: "Area".into(), name: name.into() }),
+            party: None,
             stays: Vec::new(),
         }
     }
@@ -238,10 +346,10 @@ mod tests {
             entry(2, 30, 50_000, None),
             entry(3, 4, 900_000, None), // too short to count
         ]);
-        assert_eq!((h.all.rated_count, h.all.rated_ms), (2, 40 * MIN));
-        close(h.all.exp_per_hour, 90_000.0);
-        close(h.all.pct_per_hour, 90.0);
-        assert!(!h.all.projected);
+        assert_eq!((h.all.rates.rated_count, h.all.rates.rated_ms), (2, 40 * MIN));
+        close(h.all.rates.exp_per_hour, 90_000.0);
+        close(h.all.rates.pct_per_hour, 90.0);
+        assert!(!h.all.rates.projected);
         // Still listed, newest first, with a rough rate of its own.
         let listed: Vec<_> = h.all.sessions.iter().map(|r| (r.entry.started_at, r.short)).collect();
         assert_eq!(listed, vec![(3, true), (2, false), (1, false)]);
@@ -250,23 +358,23 @@ mod tests {
 
     #[test]
     fn exactly_five_minutes_counts() {
-        close(summarize(vec![entry(1, 5, 1_000, None)]).all.exp_per_hour, 12_000.0);
+        close(summarize(vec![entry(1, 5, 1_000, None)]).all.rates.exp_per_hour, 12_000.0);
     }
 
     #[test]
     fn only_short_sessions_give_a_projected_rate() {
         let h = summarize(vec![entry(1, 2, 1_000, None), entry(2, 4, 5_000, None)]);
-        assert!(h.all.projected);
-        assert_eq!((h.all.rated_count, h.all.rated_ms), (2, 6 * MIN));
-        close(h.all.exp_per_hour, 60_000.0);
-        close(h.all.pct_per_hour, 60.0);
+        assert!(h.all.rates.projected);
+        assert_eq!((h.all.rates.rated_count, h.all.rates.rated_ms), (2, 6 * MIN));
+        close(h.all.rates.exp_per_hour, 60_000.0);
+        close(h.all.rates.pct_per_hour, 60.0);
     }
 
     #[test]
     fn unknown_percents_stay_out_of_the_percent_rate() {
         let mut unknown = entry(2, 30, 10_000, None);
         unknown.pct_gained = None;
-        close(summarize(vec![entry(1, 10, 2_000, None), unknown]).all.pct_per_hour, 12.0);
+        close(summarize(vec![entry(1, 10, 2_000, None), unknown]).all.rates.pct_per_hour, 12.0);
     }
 
     #[test]
@@ -291,17 +399,18 @@ mod tests {
             active_ms: minutes * MIN,
             exp_gained,
             monsters: Vec::new(),
+            party: None,
         };
         let mut e = entry(1, 16, 10_000, None);
         e.stays = vec![stay("hunt", 10, 9_000), stay("town", 5, 1_000), stay("passed", 0, 0)];
         e.map = main_map(&e.stays);
         let h = summarize(vec![e]);
         assert_eq!(h.maps.len(), 2, "passing through isn't listed");
-        close(h.maps[0].exp_per_hour, 54_000.0);
-        close(h.maps[0].pct_per_hour, 54.0);
-        close(h.maps[1].exp_per_hour, 12_000.0);
+        close(h.maps[0].rates.exp_per_hour, 54_000.0);
+        close(h.maps[0].rates.pct_per_hour, 54.0);
+        close(h.maps[1].rates.exp_per_hour, 12_000.0);
         // The whole session stays one row overall, under its main map.
-        assert_eq!((h.all.sessions.len(), h.all.rated_ms), (1, 16 * MIN));
+        assert_eq!((h.all.sessions.len(), h.all.rates.rated_ms), (1, 16 * MIN));
         assert_eq!(h.all.sessions[0].entry.map.as_ref().unwrap().name, "hunt");
     }
 
@@ -312,6 +421,7 @@ mod tests {
             active_ms: minutes * MIN,
             exp_gained,
             monsters: Vec::new(),
+            party: None,
         };
         let (mut a, mut b) = (entry(1, 10, 5_000, None), entry(2, 2, 900, None));
         a.stays = vec![stay("Transfer Area", 9, 4_000), stay("Transter Area", 1, 1_000)];
@@ -320,7 +430,33 @@ mod tests {
         assert_eq!(h.maps.len(), 1);
         assert_eq!(h.maps[0].map.as_ref().unwrap().name, "Transfer Area");
         assert_eq!(h.maps[0].sessions.len(), 2);
-        close(h.maps[0].exp_per_hour, 30_000.0);
+        close(h.maps[0].rates.exp_per_hour, 30_000.0);
+    }
+
+    #[test]
+    fn rates_per_party_size() {
+        let stay = |party, minutes: u64, exp_gained| MapStay {
+            map: Some(MapName { area: "Area".into(), name: "subway".into() }),
+            active_ms: minutes * MIN,
+            exp_gained,
+            monsters: Vec::new(),
+            party,
+        };
+        // Solo for 20 minutes, then 10 in a party of two.
+        let mut a = entry(1, 30, 30_000, None);
+        a.stays = vec![stay(Some(1), 20, 24_000), stay(Some(2), 10, 6_000)];
+        // Two of three in a party of two; an older one from before parties were read.
+        let mut b = entry(2, 10, 6_000, None);
+        b.stays = vec![stay(Some(2), 10, 6_000)];
+        let mut c = entry(3, 6, 3_000, None);
+        c.stays = vec![stay(None, 6, 3_000)];
+        let h = summarize(vec![a, b, c]);
+        let rates: Vec<_> = h.maps[0].parties.iter().map(|p| (p.party, p.rates.exp_per_hour.unwrap().round(), p.rates.rated_count)).collect();
+        assert_eq!(rates, vec![(Some(1), 72_000.0, 1), (Some(2), 36_000.0, 2), (None, 30_000.0, 1)]);
+        // Each session is still one row, under the size it spent the most time in.
+        let parties: Vec<_> = h.maps[0].sessions.iter().map(|r| r.entry.party).collect();
+        assert_eq!(parties, vec![None, Some(2), Some(1)]);
+        assert_eq!(h.all.parties.len(), 3);
     }
 
     #[test]
@@ -328,7 +464,7 @@ mod tests {
         let seen = |name: &str, level, seen| Monster { name: name.into(), level, seen };
         let session = |started_at, monsters| {
             let mut e = entry(started_at, 10, 1_000, Some("subway"));
-            e.stays = vec![MapStay { map: e.map.clone(), active_ms: e.active_ms, exp_gained: e.exp_gained, monsters }];
+            e.stays = vec![MapStay { map: e.map.clone(), active_ms: e.active_ms, exp_gained: e.exp_gained, monsters, party: None }];
             e
         };
         let h = summarize(vec![
@@ -341,8 +477,8 @@ mod tests {
     #[test]
     fn no_sessions() {
         let h = summarize(Vec::new());
-        assert!(h.maps.is_empty() && h.all.sessions.is_empty() && !h.all.projected);
-        assert_eq!(h.all.exp_per_hour, None);
+        assert!(h.maps.is_empty() && h.all.sessions.is_empty() && !h.all.rates.projected);
+        assert_eq!(h.all.rates.exp_per_hour, None);
     }
 
     #[test]
