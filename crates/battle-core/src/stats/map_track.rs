@@ -58,6 +58,49 @@ pub struct MapStay {
     pub map: Option<MapName>,
     pub active_ms: u64,
     pub exp_gained: u64,
+    /// Monsters fought there, most seen first. Missing from older sessions.
+    #[serde(default)]
+    pub monsters: Vec<Monster>,
+}
+
+/// A monster seen with its tag up, which the game only shows while it's being
+/// fought (by anyone).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Monster {
+    pub name: String,
+    pub level: u32,
+    /// How many tags were read. Not kills: one monster can be seen many times.
+    pub seen: u32,
+}
+
+/// Adds up sightings of the same monster, misread letters and levels included:
+/// the most seen spelling and level win. Most seen first.
+pub fn tally<'a>(sightings: impl IntoIterator<Item = &'a Monster>) -> Vec<Monster> {
+    let mut kinds: Vec<Vec<Monster>> = Vec::new();
+    for s in sightings {
+        let kind = match kinds.iter_mut().find(|k| same_text(&k[0].name, &s.name)) {
+            Some(kind) => kind,
+            None => {
+                kinds.push(Vec::new());
+                kinds.last_mut().unwrap()
+            }
+        };
+        match kind.iter_mut().find(|m| m.name == s.name && m.level == s.level) {
+            Some(m) => m.seen += s.seen,
+            None => kind.push(s.clone()),
+        }
+    }
+    let mut out: Vec<Monster> = kinds
+        .into_iter()
+        .map(|kind| {
+            let seen_with = |is: &dyn Fn(&Monster) -> bool| kind.iter().filter(|m| is(m)).map(|m| m.seen).sum::<u32>();
+            let name = &kind.iter().max_by_key(|m| seen_with(&|o| o.name == m.name)).unwrap().name;
+            let level = kind.iter().max_by_key(|m| seen_with(&|o| o.level == m.level)).unwrap().level;
+            Monster { name: name.clone(), level, seen: seen_with(&|_| true) }
+        })
+        .collect();
+    out.sort_by_key(|m| std::cmp::Reverse(m.seen));
+    out
 }
 
 /// Longest time without a reading that's still put down to the next map read
@@ -79,6 +122,8 @@ pub struct MapTracker {
     credited_exp: u64,
     /// Every spelling read, and how often.
     spellings: Vec<(MapName, u64)>,
+    /// Monsters seen since then, credited along with the time.
+    sightings: Vec<Monster>,
 }
 
 impl MapTracker {
@@ -104,13 +149,21 @@ impl MapTracker {
         self.pending = None;
     }
 
+    /// Monsters being fought right now.
+    pub fn see(&mut self, monsters: Vec<Monster>) {
+        self.sightings.extend(monsters);
+    }
+
     /// The split as of the session's end; adds up to its totals.
     pub fn finish(&self, active_ms: u64, exp: u64) -> Vec<MapStay> {
         let mut done = self.clone();
         let short = active_ms.saturating_sub(done.credited_ms) <= MAX_GAP_MS;
         done.credit(done.current.clone().filter(|_| short), active_ms, exp);
-        for map in done.stays.iter_mut().filter_map(|s| s.map.as_mut()) {
-            *map = best_spelling(map, &done.spellings).clone();
+        for stay in &mut done.stays {
+            if let Some(map) = &mut stay.map {
+                *map = best_spelling(map, &done.spellings).clone();
+            }
+            stay.monsters = tally(&stay.monsters);
         }
         done.stays
     }
@@ -122,6 +175,7 @@ impl MapTracker {
         if ms == 0 && gained == 0 {
             return;
         }
+        let monsters = std::mem::take(&mut self.sightings);
         let same = |s: &MapStay| match (&s.map, &map) {
             (Some(a), Some(b)) => a.same_place(b),
             (a, b) => a == b,
@@ -130,8 +184,9 @@ impl MapTracker {
             Some(s) => {
                 s.active_ms += ms;
                 s.exp_gained += gained;
+                s.monsters.extend(monsters);
             }
-            None => self.stays.push(MapStay { map, active_ms: ms, exp_gained: gained }),
+            None => self.stays.push(MapStay { map, active_ms: ms, exp_gained: gained, monsters }),
         }
     }
 }
@@ -228,6 +283,34 @@ mod tests {
         assert!(!same("Dungeon I", "Dungeon II"));
         assert!(!same("West Field", "East Field"));
         assert!(!same("Transfer Area", "Transfer"));
+    }
+
+    fn seen(name: &str, level: u32, seen: u32) -> Monster {
+        Monster { name: name.into(), level, seen }
+    }
+
+    #[test]
+    fn monsters_go_to_the_map_they_were_seen_on() {
+        let mut t = MapTracker::default();
+        t.feed(map("subway"), 3 * SEC, 0);
+        t.see(vec![seen("Stirge", 20, 1), seen("Stirge", 20, 1)]);
+        t.feed(map("subway"), 6 * SEC, 0);
+        t.see(vec![seen("Stirge", 20, 1)]);
+        t.feed(map("subway"), 9 * SEC, 0);
+        t.feed(map("swamp"), 12 * SEC, 0);
+        t.see(vec![seen("Jr. Necki", 21, 1)]);
+        t.feed(map("swamp"), 15 * SEC, 0);
+        t.see(vec![seen("Jr. Necki", 21, 1)]);
+        let stays = t.finish(18 * SEC, 0);
+        assert_eq!(stays[0].monsters, vec![seen("Stirge", 20, 3)]);
+        assert_eq!(stays[1].monsters, vec![seen("Jr. Necki", 21, 2)]);
+    }
+
+    #[test]
+    fn tally_outvotes_misreads() {
+        let sightings =
+            [seen("Stirge", 20, 5), seen("Stirqe", 20, 1), seen("Stirge", 26, 2), seen("Jr. Wraith", 35, 9), seen("Wraith", 48, 1)];
+        assert_eq!(tally(&sightings), vec![seen("Jr. Wraith", 35, 9), seen("Stirge", 20, 8), seen("Wraith", 48, 1)]);
     }
 
     #[test]

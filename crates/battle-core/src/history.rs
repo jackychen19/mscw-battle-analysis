@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::stats::{ExpReading, MapName, MapStay, add_spelling, best_spelling};
+use crate::stats::{ExpReading, MapName, MapStay, Monster, add_spelling, best_spelling, tally};
 
 /// Sessions with less active time than this only give a rough rate (a few lucky
 /// or idle minutes say little about an hour), so they count toward a map's
@@ -12,6 +12,10 @@ pub const MIN_RATED_MS: u64 = 5 * 60_000;
 
 /// Time on a map below this is passing through: not listed under that map.
 pub const MIN_STAY_MS: u64 = 60_000;
+
+/// A monster with a smaller share of the sightings isn't what was hunted there:
+/// a stray, or a misread.
+const MIN_SHARE: f64 = 0.1;
 
 const HOUR_MS: f64 = 3_600_000.0;
 
@@ -55,7 +59,7 @@ impl Entry {
                 exp_gained: s.exp_gained,
                 pct_gained: self.pct_gained.map(|p| p * share(s.exp_gained)),
                 map: s.map.clone(),
-                stays: Vec::new(),
+                stays: vec![s.clone()],
                 ..*self
             })
             .collect()
@@ -83,6 +87,8 @@ pub struct Row {
 #[serde(rename_all = "camelCase")]
 pub struct Group {
     pub map: Option<MapName>,
+    /// What was hunted here, most seen first. Only for maps.
+    pub monsters: Vec<Monster>,
     /// Newest first, short ones included.
     pub sessions: Vec<Row>,
     /// How many sessions the rates are based on, and their active time.
@@ -153,13 +159,21 @@ fn merge_spellings(entries: &mut [Entry]) {
                 Some(known) => {
                     known.active_ms += s.active_ms;
                     known.exp_gained += s.exp_gained;
+                    known.monsters = tally(known.monsters.iter().chain(&s.monsters));
                 }
-                None => stays.push(MapStay { map, ..*s }),
+                None => stays.push(MapStay { map, ..s.clone() }),
             }
         }
         e.map = main_map(&stays);
         e.stays = stays;
     }
+}
+
+fn hunted(entries: &[Entry]) -> Vec<Monster> {
+    let mut all = tally(entries.iter().flat_map(|e| &e.stays).flat_map(|s| &s.monsters));
+    let total: u32 = all.iter().map(|m| m.seen).sum();
+    all.retain(|m| f64::from(m.seen) >= f64::from(total) * MIN_SHARE);
+    all
 }
 
 fn group(map: Option<MapName>, mut entries: Vec<Entry>) -> Group {
@@ -172,6 +186,7 @@ fn group(map: Option<MapName>, mut entries: Vec<Entry>) -> Group {
         .filter_map(|e| Some((e.pct_gained?, e.active_ms)))
         .fold((0.0, 0), |(pct, ms), (p, m)| (pct + p, ms + m));
     Group {
+        monsters: if map.is_some() { hunted(&entries) } else { Vec::new() },
         map,
         rated_count: rated().count(),
         rated_ms,
@@ -275,6 +290,7 @@ mod tests {
             map: Some(MapName { area: "Area".into(), name: name.into() }),
             active_ms: minutes * MIN,
             exp_gained,
+            monsters: Vec::new(),
         };
         let mut e = entry(1, 16, 10_000, None);
         e.stays = vec![stay("hunt", 10, 9_000), stay("town", 5, 1_000), stay("passed", 0, 0)];
@@ -295,6 +311,7 @@ mod tests {
             map: Some(MapName { area: "Kerning City Subway".into(), name: name.into() }),
             active_ms: minutes * MIN,
             exp_gained,
+            monsters: Vec::new(),
         };
         let (mut a, mut b) = (entry(1, 10, 5_000, None), entry(2, 2, 900, None));
         a.stays = vec![stay("Transfer Area", 9, 4_000), stay("Transter Area", 1, 1_000)];
@@ -304,6 +321,21 @@ mod tests {
         assert_eq!(h.maps[0].map.as_ref().unwrap().name, "Transfer Area");
         assert_eq!(h.maps[0].sessions.len(), 2);
         close(h.maps[0].exp_per_hour, 30_000.0);
+    }
+
+    #[test]
+    fn a_map_lists_what_was_hunted_there() {
+        let seen = |name: &str, level, seen| Monster { name: name.into(), level, seen };
+        let session = |started_at, monsters| {
+            let mut e = entry(started_at, 10, 1_000, Some("subway"));
+            e.stays = vec![MapStay { map: e.map.clone(), active_ms: e.active_ms, exp_gained: e.exp_gained, monsters }];
+            e
+        };
+        let h = summarize(vec![
+            session(1, vec![seen("Stirge", 20, 30), seen("Bubbling", 15, 8)]),
+            session(2, vec![seen("Bubbling", 15, 4), seen("Stray", 9, 1)]),
+        ]);
+        assert_eq!(h.maps[0].monsters, vec![seen("Stirge", 20, 30), seen("Bubbling", 15, 12)]);
     }
 
     #[test]

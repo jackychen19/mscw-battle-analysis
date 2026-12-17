@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::filter::ReadingFilter;
 use super::level::{LevelTable, MaxEstimator};
-use super::map_track::{MapName, MapTracker};
+use super::map_track::{MapName, MapTracker, Monster};
 use super::meso_track::{DEFAULT_FRESHNESS_TOLERANCE, MesoTracker};
 use super::reading::{ExpReading, Line};
 use super::record::{LevelUp, RECORD_VERSION, SessionRecord};
@@ -38,6 +38,8 @@ pub enum Observation {
     /// The map the minimap shows, if it can be read. Read less often than the
     /// rest.
     Map(Option<MapName>),
+    /// Monsters with their tags up right now. Read less often, too.
+    Monsters(Vec<Monster>),
     /// Menu, tooltip, loading screen… Skipped, never treated as zero.
     Unreadable,
 }
@@ -202,6 +204,7 @@ impl Session {
                 self.meso_possible_undercount |= update.possible_overflow;
             }
             Observation::Map(map) => self.map_tracker.feed(map, self.active_ms(t_ms), self.exp_gained),
+            Observation::Monsters(monsters) => self.map_tracker.see(monsters),
             Observation::Unreadable => {}
         }
         self.rolling.record(self.active_ms(t_ms), self.exp_gained, self.meso_gained);
