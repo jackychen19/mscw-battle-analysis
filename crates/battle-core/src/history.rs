@@ -1,7 +1,7 @@
 //! Summaries of saved sessions for the history window: EXP per hour overall
 //! and per map. Pure; the app loads the files.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::stats::{ExpReading, MapName, MapStay, Monster, add_spelling, best_spelling, tally};
 
@@ -200,6 +200,8 @@ pub struct Group {
     pub map: Option<MapName>,
     /// What was hunted here, most seen first. Only for maps.
     pub monsters: Vec<Monster>,
+    /// The monsters were corrected by hand.
+    pub monsters_edited: bool,
     /// Newest first, short ones included.
     pub sessions: Vec<Row>,
     #[serde(flatten)]
@@ -233,7 +235,25 @@ pub fn pct_gained(start: ExpReading, end: ExpReading, exp_gained: u64) -> Option
     Some(exp_gained as f64 * f64::from(best.pct_hundredths) / 100.0 / best.exp as f64)
 }
 
-pub fn summarize(mut entries: Vec<Entry>) -> History {
+/// A monster as the history lists it: a name at a level.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonsterTag {
+    pub name: String,
+    pub level: u32,
+}
+
+/// A correction to a map's monsters, made by hand: `from` is renamed or
+/// re-leveled to `to`, or with no `to` taken off the list. Applied every time
+/// the history is shown, so sessions recorded later get it too, and undone by
+/// dropping it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonsterEdit {
+    pub map: MapName,
+    pub from: MonsterTag,
+    pub to: Option<MonsterTag>,
+}
+
+pub fn summarize(mut entries: Vec<Entry>, edits: &[MonsterEdit]) -> History {
     merge_spellings(&mut entries);
     let mut maps: Vec<(Option<MapName>, Vec<Entry>)> = Vec::new();
     for e in entries.iter().flat_map(Entry::per_map) {
@@ -242,7 +262,16 @@ pub fn summarize(mut entries: Vec<Entry>) -> History {
             None => maps.push((e.map.clone(), vec![e])),
         }
     }
-    let mut maps: Vec<Group> = maps.into_iter().map(|(map, list)| group(map, list)).collect();
+    let mut maps: Vec<Group> = maps
+        .into_iter()
+        .map(|(map, list)| {
+            let edits: Vec<&MonsterEdit> = edits.iter().filter(|e| map.as_ref().is_some_and(|m| m.same_place(&e.map))).collect();
+            let mut g = group(map, list);
+            g.monsters_edited = !edits.is_empty();
+            g.monsters = edited(std::mem::take(&mut g.monsters), &edits);
+            g
+        })
+        .collect();
     maps.sort_by(|a, b| {
         let rate = |g: &Group| g.rates.exp_per_hour.unwrap_or(-1.0);
         (a.map.is_none(), a.rates.projected).cmp(&(b.map.is_none(), b.rates.projected)).then(rate(b).total_cmp(&rate(a)))
@@ -278,8 +307,36 @@ fn merge_spellings(entries: &mut [Entry]) {
     }
 }
 
+/// Every monster seen, tallied; [`edited`] then leaves out the strays.
 fn hunted(entries: &[Entry]) -> Vec<Monster> {
-    let mut all = tally(entries.iter().flat_map(|e| &e.stays).flat_map(|s| &s.monsters));
+    tally(entries.iter().flat_map(|e| &e.stays).flat_map(|s| &s.monsters))
+}
+
+/// The corrections in order (each may build on the last), then without the
+/// strays: what was hunted.
+fn edited(mut all: Vec<Monster>, edits: &[&MonsterEdit]) -> Vec<Monster> {
+    for edit in edits {
+        let is_from = |m: &Monster| m.name == edit.from.name && m.level == edit.from.level;
+        match &edit.to {
+            Some(to) => {
+                for m in all.iter_mut().filter(|m| is_from(m)) {
+                    (m.name, m.level) = (to.name.clone(), to.level);
+                }
+                // Now the same as one already listed: one entry. Exactly the same
+                // only, so the edit isn't undone by a near match.
+                let mut merged: Vec<Monster> = Vec::new();
+                for m in all {
+                    match merged.iter_mut().find(|o| o.name == m.name && o.level == m.level) {
+                        Some(o) => o.seen += m.seen,
+                        None => merged.push(m),
+                    }
+                }
+                all = merged;
+            }
+            None => all.retain(|m| !is_from(m)),
+        }
+    }
+    all.sort_by_key(|m| std::cmp::Reverse(m.seen));
     let total: u32 = all.iter().map(|m| m.seen).sum();
     all.retain(|m| f64::from(m.seen) >= f64::from(total) * MIN_SHARE);
     all
@@ -297,6 +354,7 @@ fn group(map: Option<MapName>, mut entries: Vec<Entry>) -> Group {
     parties.sort_by_key(|(size, _)| (size.is_none(), *size));
     Group {
         monsters: if map.is_some() { hunted(&entries) } else { Vec::new() },
+        monsters_edited: false,
         map,
         rates: Rates::of(&entries.iter().map(Piece::of).collect::<Vec<_>>()),
         parties: parties.into_iter().map(|(party, pieces)| PartyRates { party, rates: Rates::of(&pieces) }).collect(),
@@ -345,7 +403,7 @@ mod tests {
             entry(1, 10, 10_000, None),
             entry(2, 30, 50_000, None),
             entry(3, 4, 900_000, None), // too short to count
-        ]);
+        ], &[]);
         assert_eq!((h.all.rates.rated_count, h.all.rates.rated_ms), (2, 40 * MIN));
         close(h.all.rates.exp_per_hour, 90_000.0);
         close(h.all.rates.pct_per_hour, 90.0);
@@ -358,12 +416,12 @@ mod tests {
 
     #[test]
     fn exactly_five_minutes_counts() {
-        close(summarize(vec![entry(1, 5, 1_000, None)]).all.rates.exp_per_hour, 12_000.0);
+        close(summarize(vec![entry(1, 5, 1_000, None)], &[]).all.rates.exp_per_hour, 12_000.0);
     }
 
     #[test]
     fn only_short_sessions_give_a_projected_rate() {
-        let h = summarize(vec![entry(1, 2, 1_000, None), entry(2, 4, 5_000, None)]);
+        let h = summarize(vec![entry(1, 2, 1_000, None), entry(2, 4, 5_000, None)], &[]);
         assert!(h.all.rates.projected);
         assert_eq!((h.all.rates.rated_count, h.all.rates.rated_ms), (2, 6 * MIN));
         close(h.all.rates.exp_per_hour, 60_000.0);
@@ -374,7 +432,7 @@ mod tests {
     fn unknown_percents_stay_out_of_the_percent_rate() {
         let mut unknown = entry(2, 30, 10_000, None);
         unknown.pct_gained = None;
-        close(summarize(vec![entry(1, 10, 2_000, None), unknown]).all.rates.pct_per_hour, 12.0);
+        close(summarize(vec![entry(1, 10, 2_000, None), unknown], &[]).all.rates.pct_per_hour, 12.0);
     }
 
     #[test]
@@ -385,7 +443,7 @@ mod tests {
             entry(3, 1, 50_000, Some("short")),
             entry(4, 10, 5_000, Some("fast")),
             entry(5, 10, 1_000, Some("slow")),
-        ]);
+        ], &[]);
         let names: Vec<_> = h.maps.iter().map(|g| g.map.as_ref().map(|m| m.name.as_str())).collect();
         assert_eq!(names, vec![Some("fast"), Some("slow"), Some("short"), None]);
         assert_eq!(h.maps[1].sessions.len(), 2);
@@ -404,7 +462,7 @@ mod tests {
         let mut e = entry(1, 16, 10_000, None);
         e.stays = vec![stay("hunt", 10, 9_000), stay("town", 5, 1_000), stay("passed", 0, 0)];
         e.map = main_map(&e.stays);
-        let h = summarize(vec![e]);
+        let h = summarize(vec![e], &[]);
         assert_eq!(h.maps.len(), 2, "passing through isn't listed");
         close(h.maps[0].rates.exp_per_hour, 54_000.0);
         close(h.maps[0].rates.pct_per_hour, 54.0);
@@ -426,7 +484,7 @@ mod tests {
         let (mut a, mut b) = (entry(1, 10, 5_000, None), entry(2, 2, 900, None));
         a.stays = vec![stay("Transfer Area", 9, 4_000), stay("Transter Area", 1, 1_000)];
         b.stays = vec![stay("Transter Area", 2, 900)];
-        let h = summarize(vec![a, b]);
+        let h = summarize(vec![a, b], &[]);
         assert_eq!(h.maps.len(), 1);
         assert_eq!(h.maps[0].map.as_ref().unwrap().name, "Transfer Area");
         assert_eq!(h.maps[0].sessions.len(), 2);
@@ -450,7 +508,7 @@ mod tests {
         b.stays = vec![stay(Some(2), 10, 6_000)];
         let mut c = entry(3, 6, 3_000, None);
         c.stays = vec![stay(None, 6, 3_000)];
-        let h = summarize(vec![a, b, c]);
+        let h = summarize(vec![a, b, c], &[]);
         let rates: Vec<_> = h.maps[0].parties.iter().map(|p| (p.party, p.rates.exp_per_hour.unwrap().round(), p.rates.rated_count)).collect();
         assert_eq!(rates, vec![(Some(1), 72_000.0, 1), (Some(2), 36_000.0, 2), (None, 30_000.0, 1)]);
         // Each session is still one row, under the size it spent the most time in.
@@ -470,13 +528,40 @@ mod tests {
         let h = summarize(vec![
             session(1, vec![seen("Stirge", 20, 30), seen("Bubbling", 15, 8)]),
             session(2, vec![seen("Bubbling", 15, 4), seen("Stray", 9, 1)]),
-        ]);
+        ], &[]);
         assert_eq!(h.maps[0].monsters, vec![seen("Stirge", 20, 30), seen("Bubbling", 15, 12)]);
     }
 
     #[test]
+    fn hand_edits_rename_relevel_and_remove_monsters() {
+        let seen = |name: &str, level, seen| Monster { name: name.into(), level, seen };
+        let tag = |name: &str, level| MonsterTag { name: name.into(), level };
+        let at = |map: &str, monsters| {
+            let mut e = entry(1, 10, 1_000, Some(map));
+            e.stays = vec![MapStay { map: e.map.clone(), active_ms: e.active_ms, exp_gained: e.exp_gained, monsters, party: None }];
+            e
+        };
+        let monsters = || vec![seen("Evil Eye", 27, 10), seen("Horny Mushroom", 22, 4), seen("Jr. Boogie", 35, 3), seen("Stirge", 20, 2)];
+        let tunnel = || MapName { area: "Area".into(), name: "tunnel".into() };
+        let edits = [
+            // A misread into a real one: listed once.
+            MonsterEdit { map: tunnel(), from: tag("Horny Mushroom", 22), to: Some(tag("Evil Eye", 27)) },
+            MonsterEdit { map: tunnel(), from: tag("Jr. Boogie", 35), to: None },
+            MonsterEdit { map: tunnel(), from: tag("Stirge", 20), to: Some(tag("Stirge", 21)) },
+        ];
+        let h = summarize(vec![at("tunnel", monsters()), at("elsewhere", monsters())], &edits);
+        let tunnel_group = h.maps.iter().find(|g| g.map.as_ref().unwrap().name == "tunnel").unwrap();
+        assert_eq!(tunnel_group.monsters, vec![seen("Evil Eye", 27, 14), seen("Stirge", 21, 2)]);
+        assert!(tunnel_group.monsters_edited);
+        // Only on that map.
+        let other = h.maps.iter().find(|g| g.map.as_ref().unwrap().name == "elsewhere").unwrap();
+        assert_eq!(other.monsters.len(), 4);
+        assert!(!other.monsters_edited);
+    }
+
+    #[test]
     fn no_sessions() {
-        let h = summarize(Vec::new());
+        let h = summarize(Vec::new(), &[]);
         assert!(h.maps.is_empty() && h.all.sessions.is_empty() && !h.all.rates.projected);
         assert_eq!(h.all.rates.exp_per_hour, None);
     }

@@ -39,11 +39,16 @@ fn misread(map: &MapName) -> bool {
 
 /// Two words of at least 4 letters with one letter changed, added or missing.
 fn one_letter_apart(a: &str, b: &str) -> bool {
+    letter_apart(a, b, 4)
+}
+
+/// [`one_letter_apart`] for words of at least `shortest` letters.
+fn letter_apart(a: &str, b: &str, shortest: usize) -> bool {
     let (mut a, mut b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     if a.len() > b.len() {
         std::mem::swap(&mut a, &mut b);
     }
-    if a.len() < 4 || b.len() - a.len() > 1 || a.iter().chain(&b).any(char::is_ascii_digit) {
+    if a.len() < shortest || b.len() - a.len() > 1 || a.iter().chain(&b).any(char::is_ascii_digit) {
         return false;
     }
     let same_start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
@@ -99,8 +104,9 @@ impl Monster {
     }
 
     /// The same name with its start or end lost (`Wraith` for `Jr. Wraith`,
-    /// `Evil` for `Evil Eye`), a stray capital in front (`TEvil`) or a tiny word
-    /// misread. Only at the same level: there are real Wraiths too.
+    /// `Evil` for `Evil Eye`), a stray capital in front (`TEvil`), a tiny word
+    /// misread, or a letter of a short word beside a matching one (`Evil Eve`).
+    /// Only at the same level: there are real Wraiths too.
     fn same_but_shortened(&self, other: &Monster) -> bool {
         let words = |m: &Monster| m.name.replace('.', "").split_whitespace().map(without_stray_capital).collect::<Vec<_>>();
         let (a, b) = (words(self), words(other));
@@ -110,7 +116,11 @@ impl Monster {
                 || b.ends_with(&a)
                 || a.starts_with(&b)
                 || b.starts_with(&a)
-                || a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a == b || tiny(a) && tiny(b)))
+                || a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a == b || tiny(a) && tiny(b))
+                || a.len() == b.len()
+                    && a.len() >= 2
+                    && a.iter().zip(&b).filter(|(a, b)| a != b).count() == 1
+                    && a.iter().zip(&b).all(|(a, b)| a == b || letter_apart(a, b, 3)))
     }
 }
 
@@ -451,6 +461,9 @@ mod tests {
         // Deep Ant Tunnel II: a stray capital in front, and the end lost.
         let evil = [seen("Evil Eye", 27, 4), seen("TEvil", 27, 1), seen("Zombie Mushroom", 24, 2)];
         assert_eq!(tally(&evil), vec![seen("Evil Eye", 27, 5), seen("Zombie Mushroom", 24, 2)]);
+        // A short word's letter, with the rest of the name the same.
+        assert_eq!(tally(&[seen("Evil Eye", 27, 5), seen("Evil Eve", 27, 2)]), vec![seen("Evil Eye", 27, 7)]);
+        assert_eq!(tally(&[seen("Evil Eye", 27, 5), seen("Cold Eye", 27, 2)]).len(), 2);
     }
 
     fn by_party(stays: Vec<MapStay>) -> Vec<(Option<String>, Option<u32>, u64, u64)> {

@@ -38,6 +38,8 @@ pub fn run() {
             commands::open_history,
             commands::get_history,
             commands::delete_session,
+            commands::edit_monster,
+            commands::undo_monster_edits,
             commands::open_calibration,
             commands::setup_status,
             commands::request_permission,

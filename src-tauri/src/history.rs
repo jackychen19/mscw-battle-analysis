@@ -1,9 +1,11 @@
 //! Session history: one small JSON file per finished session in the app's
-//! data dir (`sessions/<startedAt>.json`), shown in the history window.
+//! data dir (`sessions/<startedAt>.json`), shown in the history window, and
+//! the monsters corrected by hand (`monster-edits.json`).
 
 use std::path::{Path, PathBuf};
 
-use battle_core::history::{main_map, main_party, pct_gained, Entry};
+use battle_core::history::{main_map, main_party, pct_gained, Entry, MonsterEdit};
+use battle_core::stats::MapName;
 use battle_core::stats::{ExpReading, MapStay, SessionRecord};
 use serde::{Deserialize, Serialize};
 
@@ -82,6 +84,39 @@ pub fn delete(dir: &Path, started_at: u64) -> Result<(), String> {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),
     }
+}
+
+fn edits_path(dir: &Path) -> PathBuf {
+    dir.join("monster-edits.json")
+}
+
+/// The monsters corrected by hand, oldest first. None yet: empty.
+pub fn load_edits(dir: &Path) -> Result<Vec<MonsterEdit>, String> {
+    match std::fs::read(edits_path(dir)) {
+        Ok(json) => serde_json::from_slice(&json).map_err(|e| format!("monster-edits.json: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn save_edits(dir: &Path, edits: &[MonsterEdit]) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let json = serde_json::to_vec_pretty(edits).map_err(|e| e.to_string())?;
+    std::fs::write(edits_path(dir), json).map_err(|e| e.to_string())
+}
+
+/// Adds a correction after the others.
+pub fn add_edit(dir: &Path, edit: MonsterEdit) -> Result<(), String> {
+    let mut edits = load_edits(dir)?;
+    edits.push(edit);
+    save_edits(dir, &edits)
+}
+
+/// Drops every correction to `map`'s monsters.
+pub fn undo_edits(dir: &Path, map: &MapName) -> Result<(), String> {
+    let mut edits = load_edits(dir)?;
+    edits.retain(|e| !e.map.same_place(map));
+    save_edits(dir, &edits)
 }
 
 /// Writes `session` to `<dir>/sessions/<startedAt>.json`.
@@ -184,6 +219,22 @@ mod tests {
         // A minute paused doesn't count toward the 10 s.
         assert!(!worth_saving(&r(9_999)));
         assert!(worth_saving(&r(10_000)));
+    }
+
+    #[test]
+    fn keeps_monster_edits_until_undone() {
+        use battle_core::history::MonsterTag;
+        let dir = std::env::temp_dir().join(format!("battle-analysis-edits-{}", std::process::id()));
+        assert!(load_edits(&dir).unwrap().is_empty());
+        let map = |name: &str| MapName { area: "Dungeon".into(), name: name.into() };
+        let tag = |name: &str| MonsterTag { name: name.into(), level: 27 };
+        add_edit(&dir, MonsterEdit { map: map("Deep Ant Tunnel II"), from: tag("Evil Eve"), to: Some(tag("Evil Eye")) }).unwrap();
+        add_edit(&dir, MonsterEdit { map: map("Other"), from: tag("Stray"), to: None }).unwrap();
+        assert_eq!(load_edits(&dir).unwrap().len(), 2);
+        // Under any spelling of the map.
+        undo_edits(&dir, &map("Deep Ant Tunnel !!")).unwrap();
+        assert_eq!(load_edits(&dir).unwrap()[0].map, map("Other"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

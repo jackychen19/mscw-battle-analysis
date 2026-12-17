@@ -4,7 +4,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use battle_core::calibration::{Missing, Regions, Sample};
 use battle_core::capture::{Frame, RectPt, WindowInfo};
-use battle_core::history::{summarize, Entry, History};
+use battle_core::history::{summarize, Entry, History, MonsterEdit, MonsterTag};
 use battle_core::stats::{Command, MapName, Monster, Observation, Session, SessionConfig, SessionState, Snapshot};
 use serde::Serialize;
 use tauri::ipc::Response;
@@ -204,6 +204,27 @@ pub fn delete_session(state: State<'_, Mutex<AppState>>, started_at: u64) -> Res
     load_history(&dir)
 }
 
+/// Renames or re-levels one of `map`'s monsters (`to`), or with no `to` takes
+/// it off the list. Returns the history with it applied.
+#[tauri::command]
+pub fn edit_monster(state: State<'_, Mutex<AppState>>, map: MapName, from: MonsterTag, to: Option<MonsterTag>) -> Result<History, String> {
+    let dir = history_dir(&state)?;
+    let to = to.map(|t| MonsterTag { name: t.name.split_whitespace().collect::<Vec<_>>().join(" "), ..t });
+    if to.as_ref().is_some_and(|t| t.name.is_empty() || !(1..=200).contains(&t.level)) {
+        return Err("a monster needs a name and a level from 1 to 200".into());
+    }
+    history::add_edit(&dir, MonsterEdit { map, from, to })?;
+    load_history(&dir)
+}
+
+/// Undoes every hand correction to `map`'s monsters.
+#[tauri::command]
+pub fn undo_monster_edits(state: State<'_, Mutex<AppState>>, map: MapName) -> Result<History, String> {
+    let dir = history_dir(&state)?;
+    history::undo_edits(&dir, &map)?;
+    load_history(&dir)
+}
+
 /// Cloned, so files are handled without holding the session lock.
 fn history_dir(state: &Mutex<AppState>) -> Result<PathBuf, String> {
     state.lock().unwrap().history_dir.clone().ok_or_else(|| "history isn't ready yet".into())
@@ -211,7 +232,12 @@ fn history_dir(state: &Mutex<AppState>) -> Result<PathBuf, String> {
 
 fn load_history(dir: &Path) -> Result<History, String> {
     let sessions = history::load(dir)?;
-    Ok(summarize(sessions.into_iter().map(Entry::from).collect()))
+    // Bad edits shouldn't hide the history.
+    let edits = history::load_edits(dir).unwrap_or_else(|e| {
+        eprintln!("[history] {e}");
+        Vec::new()
+    });
+    Ok(summarize(sessions.into_iter().map(Entry::from).collect(), &edits))
 }
 
 /// Opens a normal window showing `label`'s page, or focuses it if it's open.
