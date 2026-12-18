@@ -10,7 +10,6 @@ const keyOf = (g: SessionGroup) => (g.map ? JSON.stringify([g.map.area, g.map.na
 const titleOf = (g: SessionGroup) => g.map?.name ?? "Map not recorded";
 /** `~` marks a projection from under 5 minutes. */
 const rate = (perHour: number | null, rough: boolean) => (perHour === null ? "—" : `${rough ? "~" : ""}${formatInt(perHour)}`);
-const pct = (perHour: number | null, rough: boolean) => (perHour === null ? "—" : `${rough ? "~" : ""}${perHour.toFixed(2)}%`);
 const partyName = (n: number | null) => (n === null ? "Not recorded" : n === 1 ? "Solo" : `${n} people`);
 
 export function History() {
@@ -120,7 +119,6 @@ function Details({ title, group, showMaps, showShort, onShowShort, onDelete, onE
       {group.map && <div className="history-muted">{group.map.area}</div>}
       <dl className="history-totals">
         <Total label="EXP per hour" value={rate(group.expPerHour, projected)} />
-        <Total label="% per hour" value={pct(group.pctPerHour, projected)} />
         <Total label="Time recorded" value={formatRoughDuration(group.ratedMs)} />
       </dl>
       {group.map && (group.monsters.length > 0 || group.monstersEdited) && (
