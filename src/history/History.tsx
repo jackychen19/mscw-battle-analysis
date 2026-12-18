@@ -261,7 +261,6 @@ function Parties({ parties }: { parties: PartyRates[] }) {
         <tr>
           <th>By party size</th>
           <th>EXP/hr</th>
-          <th>% per hour</th>
           <th>Time recorded</th>
         </tr>
       </thead>
@@ -270,7 +269,6 @@ function Parties({ parties }: { parties: PartyRates[] }) {
           <tr key={p.party ?? "unknown"} className={p.party === null ? "history-short" : undefined}>
             <td>{partyName(p.party)}</td>
             <td className="history-rate">{rate(p.expPerHour, p.projected)}</td>
-            <td>{pct(p.pctPerHour, p.projected)}</td>
             <td>{formatRoughDuration(p.ratedMs)}</td>
           </tr>
         ))}
