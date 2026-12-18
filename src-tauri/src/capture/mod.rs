@@ -2,7 +2,8 @@
 //! platforms get a stub that finds no windows.
 
 use battle_core::capture::{Frame, FrameSource, TextReader};
-use battle_core::parse::{count_party_bars, find_monsters, monster_tiles, party_list_size};
+use battle_core::capture::RectPx;
+use battle_core::parse::{count_party_bars, find_monsters, inventory_title, meso_region, monster_tiles, party_list_size, pick_meso};
 use battle_core::stats::Monster;
 use serde::Serialize;
 
@@ -32,6 +33,8 @@ pub struct Scene {
     pub monsters: Vec<Monster>,
     /// How many are in the party, 1 for solo.
     pub party: u32,
+    /// The meso total, if the item inventory is open, and where it was read.
+    pub meso: Option<(u64, RectPx)>,
 }
 
 /// Reads the monsters being fought and the party's size off a capture of the
@@ -43,7 +46,21 @@ pub fn read_scene(reader: &mut dyn TextReader, frame: &Frame, scale: f64) -> Res
         .collect::<Result<_, String>>()?;
     // The party window says it outright; else the party's HP bars; neither is solo.
     let party = party_list_size(&tiles).or_else(|| count_party_bars(frame)).unwrap_or(1);
-    Ok(Scene { monsters: find_monsters(&tiles, scale), party })
+    let meso = match inventory_title(&tiles) {
+        Some(title) => {
+            let region = meso_region(title, frame.width, frame.height, scale);
+            read_meso(reader, frame, region)?.map(|n| (n, region))
+        }
+        None => None,
+    };
+    Ok(Scene { monsters: find_monsters(&tiles, scale), party, meso })
+}
+
+/// The meso total in `region` of a capture of the whole window (see
+/// [`meso_region`]), if it's there.
+pub fn read_meso(reader: &mut dyn TextReader, frame: &Frame, region: RectPx) -> Result<Option<u64>, String> {
+    let crop = frame.crop(region);
+    Ok(pick_meso(&reader.read_text(&crop)?, &crop))
 }
 
 /// The OS's text recognition, if this platform has it.

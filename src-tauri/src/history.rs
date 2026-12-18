@@ -67,8 +67,8 @@ impl SavedSession {
             exp_by_minute: r.exp_by_minute,
             exp_approximate: r.exp_approximate,
             maps: r.maps,
-            // Meso tracking is on hold: not measured, rather than zero.
-            meso_gained: None,
+            // `None` when the inventory was never open: not measured, rather than zero.
+            meso_gained: r.meso_gained,
         }
     }
 }
@@ -186,7 +186,7 @@ mod tests {
             exp_by_minute: vec![650],
             exp_approximate: false,
             maps: Vec::new(),
-            meso_gained: Some(0),
+            meso_gained: Some(2_594),
         };
         let saved = SavedSession::new(r, |t| 1_760_000_000_000 + t);
         let json = serde_json::to_value(&saved).unwrap();
@@ -196,7 +196,7 @@ mod tests {
         assert_eq!(json["levelUps"][0]["toLevel"], 11);
         assert_eq!(json["end"]["pctHundredths"], 25);
         assert_eq!(json["expByMinute"][0], 650);
-        assert!(json["mesoGained"].is_null(), "on hold: not measured");
+        assert_eq!(json["mesoGained"], 2_594);
     }
 
     #[test]

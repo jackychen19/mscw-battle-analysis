@@ -101,15 +101,17 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
-/// Reads the map's name, the monsters being fought and the party's size while recording. On its own thread and outside both
-/// locks, since the first read can take over a minute (macOS prepares its
-/// text model) and must not hold up EXP.
+/// Reads the map's name, the monsters being fought, the party's size and the
+/// meso total (with the item inventory open) while recording. On its own
+/// thread and outside both locks, since the first read can take over a minute
+/// (macOS prepares its text model) and must not hold up EXP.
 fn read_game_text(app: &tauri::AppHandle) {
     let Some(mut reader) = capture::text_reader() else { return };
     let state = app.state::<Mutex<AppState>>();
     let cap = app.state::<Mutex<Capturer>>();
     let mut last = None;
     let mut last_party = None;
+    let mut last_meso = None;
     // Get that first read over with as soon as the game is open, before a session needs it.
     let mut warm = false;
     let mut reads = 0u32;
@@ -142,9 +144,28 @@ fn read_game_text(app: &tauri::AppHandle) {
                     eprintln!("[party] {}", scene.party);
                     last_party = Some(scene.party);
                 }
-                let mut state = state.lock().unwrap();
-                state.on_monsters(scene.monsters);
-                state.on_party(scene.party);
+                {
+                    let mut state = state.lock().unwrap();
+                    state.on_monsters(scene.monsters);
+                    state.on_party(scene.party);
+                }
+                // A misread digit would count as income: taken only when a fresh
+                // capture reads the same.
+                if let Some((total, region)) = scene.meso {
+                    let frame = cap.lock().unwrap().window_frame();
+                    let again = frame.map(|(frame, _)| capture::read_meso(reader.as_mut(), &frame, region));
+                    match again {
+                        Some(Ok(Some(n))) if n == total => {
+                            if Some(total) != last_meso {
+                                eprintln!("[meso] {total}");
+                                last_meso = Some(total);
+                            }
+                            state.lock().unwrap().on_meso_total(total);
+                        }
+                        Some(Err(e)) => eprintln!("[meso] {e}"),
+                        _ => {}
+                    }
+                }
             }
             Err(e) => eprintln!("[monsters] {e}"),
         }

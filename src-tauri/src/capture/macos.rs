@@ -197,7 +197,7 @@ mod tests {
             let frame = src.capture_region(area).unwrap();
             let scene = crate::capture::read_scene(&mut super::super::macos_text::VisionReader, &frame, game.scale).unwrap();
             let found = scene.monsters;
-            println!("{:.0?}: party {} {:?}", t.elapsed(), scene.party, found.iter().map(|m| format!("{} {}", m.name, m.level)).collect::<Vec<_>>());
+            println!("{:.0?}: party {} meso {:?} {:?}", t.elapsed(), scene.party, scene.meso.map(|(n, _)| n), found.iter().map(|m| format!("{} {}", m.name, m.level)).collect::<Vec<_>>());
             all.extend(found);
         }
         println!("TALLY {:?}", tally(&all));

@@ -130,6 +130,12 @@ impl AppState {
         self.session.observe(t, Observation::Monsters(monsters));
     }
 
+    /// The meso total the item inventory shows right now.
+    pub fn on_meso_total(&mut self, total: u64) {
+        let t = self.now_ms();
+        self.session.observe(t, Observation::MesoTotal(total));
+    }
+
     /// How many are in the party right now, 1 for solo.
     pub fn on_party(&mut self, size: u32) {
         let t = self.now_ms();
