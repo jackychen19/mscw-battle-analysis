@@ -196,8 +196,9 @@ mod tests {
             let t = std::time::Instant::now();
             let frame = src.capture_region(area).unwrap();
             let scene = crate::capture::read_scene(&mut super::super::macos_text::VisionReader, &frame, game.scale).unwrap();
+            let meso = scene.inventory.map(|r| crate::capture::read_meso(&mut super::super::macos_text::VisionReader, &frame.crop(r)));
             let found = scene.monsters;
-            println!("{:.0?}: party {} meso {:?} {:?}", t.elapsed(), scene.party, scene.meso.map(|(n, _)| n), found.iter().map(|m| format!("{} {}", m.name, m.level)).collect::<Vec<_>>());
+            println!("{:.0?}: party {} meso {:?} {:?}", t.elapsed(), scene.party, meso, found.iter().map(|m| format!("{} {}", m.name, m.level)).collect::<Vec<_>>());
             all.extend(found);
         }
         println!("TALLY {:?}", tally(&all));

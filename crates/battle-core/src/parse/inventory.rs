@@ -4,9 +4,11 @@
 
 use crate::capture::{Frame, RectPx, TextBox};
 
-/// The window's title as read: `ITEM INVENTORY`, or `ITEM INVENTORT`.
+/// The window's title as read: `ITEM INVENTORY`, `ITEM INVENTORT`, or in
+/// part when the window is faded.
 fn is_title(text: &str) -> bool {
-    text.to_uppercase().contains("INVENT")
+    let t = text.to_uppercase();
+    t.contains("INVEN") || t.contains("VENTOR")
 }
 
 /// Where the inventory window's title is, in the whole window's pixels, if
@@ -30,13 +32,14 @@ pub fn meso_region(title: RectPx, width: u32, height: u32, scale: f64) -> RectPx
 }
 
 /// The meso total in the text read from `crop` (a [`meso_region`]): the lowest
-/// number drawn dark on white. Item counts are white on the slots, so they
+/// number drawn dark on a plain lighter ground, the box being white, or grey
+/// when the window is faded. Item counts are white on the slots, so they
 /// never are.
 pub fn pick_meso(text: &[TextBox], crop: &Frame) -> Option<u64> {
     numbers(text)
         .into_iter()
         .filter_map(|b| Some((meso_amount(&b.text)?, b)))
-        .filter(|(_, b)| on_white(crop, b))
+        .filter(|(_, b)| dark_on_plain(crop, b))
         .max_by(|(_, a), (_, b)| a.y.total_cmp(&b.y))
         .map(|(n, _)| n)
 }
@@ -91,22 +94,27 @@ fn meso_amount(text: &str) -> Option<u64> {
     groups.concat().parse().ok().filter(|n| *n <= 10_000_000_000)
 }
 
-/// Most of the box (around the digits) is white.
-fn on_white(frame: &Frame, b: &TextBox) -> bool {
+/// The digits in box `b` are dark on a plain ground lighter than them: most
+/// of the box is the ground, the digits well below it and nothing well above.
+/// Holds however faded the window is; white item counts on a grey slot have
+/// their white above the ground, and white on a dark slot has it below.
+fn dark_on_plain(frame: &Frame, b: &TextBox) -> bool {
     let (x0, y0) = (b.x.max(0.0) as u32, b.y.max(0.0) as u32);
     let (x1, y1) = (((b.x + b.w) as u32).min(frame.width), ((b.y + b.h) as u32).min(frame.height));
     if x1 <= x0 || y1 <= y0 {
         return false;
     }
-    let (mut white, mut all) = (0u32, 0u32);
-    for y in y0..y1 {
-        for x in x0..x1 {
+    let mut luma: Vec<u8> = (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .map(|(x, y)| {
             let p = frame.pixel(x, y);
-            all += 1;
-            white += u32::from(p[0].min(p[1]).min(p[2]) >= 225);
-        }
-    }
-    white * 10 >= all * 6
+            ((u32::from(p[0]) * 3 + u32::from(p[1]) * 6 + u32::from(p[2])) / 10) as u8
+        })
+        .collect();
+    luma.sort_unstable();
+    let at = |q: usize| i32::from(luma[(luma.len() - 1) * q / 100]);
+    let (ink, ground, top) = (at(5), at(50), at(98));
+    ground >= 110 && ground - ink >= 50 && top - ground <= 30
 }
 
 #[cfg(test)]
@@ -143,5 +151,38 @@ mod tests {
         let b = TextBox { text: "ITEM INVENTORY".into(), x: 12.0, y: 8.0, w: 150.0, h: 18.0 };
         assert_eq!(inventory_title(&[(tile, vec![b])]), Some(RectPx { x: 112, y: 58, w: 150, h: 18 }));
         assert_eq!(meso_region(RectPx { x: 40, y: 10, w: 150, h: 18 }, 300, 2000, 2.0), RectPx { x: 0, y: 10, w: 300, h: 680 });
+    }
+
+    /// A 40×20 box: `ground` everywhere, with `digit` strokes on every 4th
+    /// column, outlined in `outline` if given.
+    fn box_of(ground: u8, digit: u8, outline: Option<u8>) -> Frame {
+        let (w, h) = (40u32, 20u32);
+        let mut rgba = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let stroke = (4..16).contains(&y) && x % 4 == 1;
+                let edge = (4..16).contains(&y) && (x % 4 == 0 || x % 4 == 2);
+                let v = match (stroke, edge, outline) {
+                    (true, _, _) => digit,
+                    (_, true, Some(o)) => o,
+                    _ => ground,
+                };
+                rgba.extend_from_slice(&[v, v, v, 255]);
+            }
+        }
+        Frame { width: w, height: h, stride: w as usize * 4, rgba }
+    }
+
+    #[test]
+    fn tells_the_total_box_from_item_counts_even_faded() {
+        let b = TextBox { text: "542,406".into(), x: 0.0, y: 0.0, w: 40.0, h: 20.0 };
+        // The total: black on white, and on the grey of a faded window.
+        assert!(dark_on_plain(&box_of(255, 20, None), &b));
+        assert!(dark_on_plain(&box_of(165, 80, None), &b));
+        // Item counts: white outlined in black on a light slot, white on a dark one.
+        assert!(!dark_on_plain(&box_of(205, 255, Some(10)), &b));
+        assert!(!dark_on_plain(&box_of(40, 255, None), &b));
+        // Nothing drawn.
+        assert!(!dark_on_plain(&box_of(255, 255, None), &b));
     }
 }
