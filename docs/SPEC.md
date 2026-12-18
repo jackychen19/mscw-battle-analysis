@@ -65,7 +65,7 @@ One compact panel, ~300px wide. **The mockups in `docs/design/*.dc.html` are the
 - **Panel:** dark slate `#2b3139`, 2px `#8c939c` border, 12px radius, subtle drop shadow. Font: Nunito (bold/black weights), bundled locally.
 - **Hover:** every button has a hover effect. The floating panel never has focus, so WebKit sends it no hover events; `src/hover.ts` asks the backend where the cursor is and sets `data-hover`, which the styles treat like `:hover`.
 - **Header:** `BATTLE ANALYSIS` in white, heavy weight. Small square buttons: `?` (gray), settings/calibration gear (green `#6fa52e`, Idle only per the mockups), close `×` (orange `#e07a24`).
-- **Stats box:** darker inset `#1c2127`. The top line shows level and percent with a thin green progress bar. Rows: Duration, EXP Acquired (with "per min" and "% per min" sub-rows), Mesos Acquired (with a "per min" sub-row), Next Level. Labels white, main values yellow `#ffd23f`, sub-rows muted gray.
+- **Stats box:** darker inset `#1c2127`. The top line shows level and percent with a thin green progress bar. Rows: Duration, EXP Acquired (with "per min", "per hour" (the rate so far × 60) and "% per min" sub-rows), Mesos Acquired (with a "per min" sub-row), Next Level. Labels white, main values yellow `#ffd23f`, sub-rows muted gray.
 
 | State | Mockup | Specifics |
 | --- | --- | --- |

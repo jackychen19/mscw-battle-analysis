@@ -30,6 +30,8 @@ export function StatsBox({ snap, caption, placeholder = false }: { snap: Snapsho
         <Row label="Duration" value={dash(formatDuration(snap.durationMs))} />
         <Row label="EXP Acquired" value={dash(formatInt(snap.expGained))} flag={snap.expApproximate ? "≈" : undefined} />
         <Row sub label="per min" value={dash(`${formatInt(snap.expPerMin)} / min`)} />
+        {/* Projected: the session's rate so far, kept up for an hour. */}
+        <Row sub label="per hour" value={dash(`${formatInt(snap.expPerMin * 60)} / hr`)} />
         <Row sub label="% per min" value={snap.pctPerMin === null ? "—" : dash(`${snap.pctPerMin.toFixed(2)}% / min`)} />
         {/* Counted from the first time the item inventory is read. */}
         {unread ? (
