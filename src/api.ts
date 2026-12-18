@@ -1,6 +1,6 @@
 import type { HistoryData, Image, MapName, MonsterTag, Permission, RectPt, Regions, Missing, Sample, SessionCommand, SetupStatus, View, WindowInfo } from "./types";
 import { mockBackend, mockSetup } from "./mock/backend";
-import { mockDeleteSession, mockEditMonster, mockHistory, mockUndoMonsterEdits } from "./mock/history";
+import { mockDeleteSession, mockEditMonster, mockEditSession, mockHistory, mockRenameMap, mockUndoMonsterEdits } from "./mock/history";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -71,6 +71,16 @@ export async function editMonster(map: MapName, from: MonsterTag, to: MonsterTag
 /** Undoes every hand correction to a map's monsters. */
 export async function undoMonsterEdits(map: MapName): Promise<HistoryData> {
   return inTauri ? invoke<HistoryData>("undo_monster_edits", { map }) : mockUndoMonsterEdits(map);
+}
+
+/** Puts all of a session's time on `map`, and in a party of `party`; null leaves either as it is. */
+export async function editSession(startedAt: number, map: MapName | null, party: number | null): Promise<HistoryData> {
+  return inTauri ? invoke<HistoryData>("edit_session", { startedAt, map, party }) : mockEditSession(startedAt, map, party);
+}
+
+/** Renames a map in every session. */
+export async function renameMap(from: MapName, to: MapName): Promise<HistoryData> {
+  return inTauri ? invoke<HistoryData>("rename_map", { from, to }) : mockRenameMap(from, to);
 }
 
 export async function openHistory(): Promise<void> {

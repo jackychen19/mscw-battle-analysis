@@ -133,7 +133,7 @@ html.history-window body {
   color: #fff;
 }
 
-.history-monster-form {
+.history-form {
   flex-basis: 100%;
   margin-top: 4px;
   display: flex;
@@ -142,7 +142,7 @@ html.history-window body {
   gap: 8px;
 }
 
-.history .history-monster-form label {
+.history .history-form label {
   margin: 0;
   display: flex;
   align-items: center;
@@ -151,7 +151,8 @@ html.history-window body {
   font-size: 12px;
 }
 
-.history .history-monster-form input {
+.history .history-form input,
+.history .history-form select {
   box-sizing: border-box;
   width: 170px;
   height: 28px;
@@ -166,16 +167,17 @@ html.history-window body {
   cursor: text;
 }
 
-.history .history-monster-form input:focus {
+.history .history-form input:focus,
+.history .history-form select:focus {
   border-color: #8ab4ff;
   box-shadow: 0 0 0 2px rgba(138, 180, 255, 0.35);
 }
 
-.history .history-monster-form .history-level-input {
+.history .history-form .history-level-input {
   width: 44px;
 }
 
-.history-monster-form button {
+.history-form button {
   box-sizing: border-box;
   height: 28px;
   margin: 0;
@@ -189,22 +191,22 @@ html.history-window body {
   cursor: pointer;
 }
 
-.history-monster-form button:hover:not(:disabled) {
+.history-form button:hover:not(:disabled) {
   border-color: #a9b0b8;
   background: #525b66;
 }
 
-.history-monster-form button:disabled {
+.history-form button:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
-.history-monster-form .history-danger {
+.history-form .history-danger {
   border-color: #b03a3a;
   background: #8c2a2a;
 }
 
-.history-monster-form .history-danger:hover {
+.history-form .history-danger:hover {
   border-color: #ff8a8a;
   background: #b03a3a;
 }
@@ -309,6 +311,46 @@ html.history-window body {
   font: 900 14px var(--font);
   line-height: 1;
   cursor: pointer;
+}
+
+.history-edit {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--footer);
+  font: 900 13px var(--font);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.history-edit:hover {
+  background: #3d444d;
+  color: #fff;
+}
+
+.history-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.history-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.history .history-form select {
+  width: auto;
+  cursor: pointer;
+}
+
+.history-form-note {
+  flex-basis: 100%;
+  color: var(--caption);
+  font-size: 12px;
 }
 
 .history-delete:hover {
