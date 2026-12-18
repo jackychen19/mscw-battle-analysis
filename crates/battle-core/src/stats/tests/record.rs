@@ -57,7 +57,7 @@ fn record_has_times_level_ups_and_a_minute_timeline() {
     // Kills are accepted at 30.5, 60.5, 90.5 and 120.5 s of active time, so
     // each minute mark falls just before the 2nd and 4th.
     assert_eq!(r.exp_by_minute, vec![100, 300]);
-    assert_eq!(r.meso_gained, Some(0));
+    assert_eq!(r.meso_gained, None, "the inventory was never read");
 }
 
 #[test]

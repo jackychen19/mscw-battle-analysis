@@ -31,4 +31,7 @@ pub struct Snapshot {
     pub exp_approximate: bool,
     /// A burst may have pushed meso lines off screen between frames.
     pub meso_possible_undercount: bool,
+    /// The meso total last read off the item inventory; `None` until it's
+    /// been open while recording, and mesos aren't counted before that.
+    pub meso_total: Option<u64>,
 }

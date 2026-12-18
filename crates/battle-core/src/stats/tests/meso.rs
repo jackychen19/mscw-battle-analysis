@@ -160,3 +160,19 @@ fn unknown_line_already_on_screen_at_start_is_never_counted() {
     sim.stack(&[meso(30, 230)]);
     assert_eq!(sim.snap().meso_gained, 0);
 }
+
+#[test]
+fn inventory_totals_count_rises_from_the_first_reading() {
+    let mut sim = Sim::new();
+    sim.cmd(Command::Start);
+    let total = |sim: &mut Sim, n| sim.session.observe(sim.t, Observation::MesoTotal(n));
+    assert_eq!(sim.snap().meso_total, None);
+    total(&mut sim, 542_406); // where counting starts
+    assert_eq!(sim.snap().meso_gained, 0);
+    total(&mut sim, 545_000);
+    total(&mut sim, 545_000); // still open, nothing new
+    total(&mut sim, 540_000); // bought potions: not taken off
+    total(&mut sim, 541_500);
+    let snap = sim.snap();
+    assert_eq!((snap.meso_gained, snap.meso_total), (2_594 + 1_500, Some(541_500)));
+}
