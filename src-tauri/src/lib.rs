@@ -48,6 +48,8 @@ pub fn run() {
             commands::delete_session,
             commands::edit_monster,
             commands::undo_monster_edits,
+            commands::edit_session,
+            commands::rename_map,
             commands::open_calibration,
             commands::setup_status,
             commands::request_permission,

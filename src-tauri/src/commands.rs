@@ -4,6 +4,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use battle_core::calibration::{Missing, Regions, Sample};
 use battle_core::capture::{Frame, RectPt, WindowInfo};
+use battle_core::parse::MAX_PARTY;
 use battle_core::history::{summarize, Entry, History, MonsterEdit, MonsterTag};
 use battle_core::stats::{Command, MapName, Monster, Observation, Session, SessionConfig, SessionState, Snapshot};
 use serde::Serialize;
@@ -229,6 +230,37 @@ pub fn undo_monster_edits(state: State<'_, Mutex<AppState>>, map: MapName) -> Re
     let dir = history_dir(&state)?;
     history::undo_edits(&dir, &map)?;
     load_history(&dir)
+}
+
+/// Corrects a saved session by hand: all its time on `map`, and in a party of
+/// `party`, where given. Returns the history with it applied.
+#[tauri::command]
+pub fn edit_session(state: State<'_, Mutex<AppState>>, started_at: u64, map: Option<MapName>, party: Option<u32>) -> Result<History, String> {
+    let dir = history_dir(&state)?;
+    let map = map.map(tidy_map).transpose()?;
+    if party.is_some_and(|n| !(1..=MAX_PARTY).contains(&n)) {
+        return Err(format!("a party has 1 to {MAX_PARTY} people"));
+    }
+    history::edit_session(&dir, started_at, map.as_ref(), party)?;
+    load_history(&dir)
+}
+
+/// Renames a map in every session. Returns the history with it applied.
+#[tauri::command]
+pub fn rename_map(state: State<'_, Mutex<AppState>>, from: MapName, to: MapName) -> Result<History, String> {
+    let dir = history_dir(&state)?;
+    history::rename_map_everywhere(&dir, &from, &tidy_map(to)?)?;
+    load_history(&dir)
+}
+
+/// Single spaces; both lines needed.
+fn tidy_map(m: MapName) -> Result<MapName, String> {
+    let tidy = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let m = MapName { area: tidy(&m.area), name: tidy(&m.name) };
+    if m.area.is_empty() || m.name.is_empty() {
+        return Err("a map needs an area and a name".into());
+    }
+    Ok(m)
 }
 
 /// Cloned, so files are handled without holding the session lock.
