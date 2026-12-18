@@ -21,6 +21,8 @@ export interface Snapshot {
   nextLevelMs: number | null;
   expApproximate: boolean;
   mesoPossibleUndercount: boolean;
+  /** Meso total last read off the item inventory; null until it's been open while recording. */
+  mesoTotal: number | null;
 }
 
 export type Permission = "granted" | "denied";

@@ -1,14 +1,12 @@
 import type { Snapshot } from "../types";
 import { formatDuration, formatEta, formatInt, formatPct, formatShortDuration } from "../format";
 
-/** Meso tracking is on hold (SPEC §9), so its rows are hidden. */
-const SHOW_MESOS = false;
-
 /** `placeholder` renders dashes for values (idle with no previous session). */
 export function StatsBox({ snap, caption, placeholder = false }: { snap: Snapshot; caption: string; placeholder?: boolean }) {
   const dash = (v: string) => (placeholder ? "—" : v);
   const stopped = snap.state === "stopped";
   const pct = placeholder ? 0 : (snap.pctHundredths ?? 0);
+  const unread = !placeholder && snap.state !== "idle" && snap.mesoTotal === null;
   const levelUp = snap.startLevel !== null && snap.level !== null && snap.level > snap.startLevel;
   const levelText =
     placeholder || snap.level === null
@@ -33,12 +31,13 @@ export function StatsBox({ snap, caption, placeholder = false }: { snap: Snapsho
         <Row label="EXP Acquired" value={dash(formatInt(snap.expGained))} flag={snap.expApproximate ? "≈" : undefined} />
         <Row sub label="per min" value={dash(`${formatInt(snap.expPerMin)} / min`)} />
         <Row sub label="% per min" value={snap.pctPerMin === null ? "—" : dash(`${snap.pctPerMin.toFixed(2)}% / min`)} />
-        {SHOW_MESOS && (
-          <>
-            <Row label="Mesos Acquired" value={dash(formatInt(snap.mesoGained))} flag={snap.mesoPossibleUndercount ? "≥" : undefined} />
-            <Row sub label="per min" value={dash(`${formatInt(snap.mesoPerMin)} / min`)} />
-          </>
+        {/* Counted from the first time the item inventory is read. */}
+        {unread ? (
+          <Row label="Mesos Acquired" value="Open inventory" hint />
+        ) : (
+          <Row label="Mesos Acquired" value={dash(formatInt(snap.mesoGained))} flag={snap.mesoPossibleUndercount ? "≥" : undefined} />
         )}
+        <Row sub label="per min" value={unread ? "—" : dash(`${formatInt(snap.mesoPerMin)} / min`)} />
         {stopped ? (
           <Row muted label="Paused" value={`${formatShortDuration(snap.pausedMs)} (not counted)`} />
         ) : (
@@ -54,9 +53,19 @@ const flagTitles: Record<string, string> = {
   "≥": "Some meso lines may have been missed in a burst",
 };
 
-function Row({ label, value, flag, sub = false, muted = false }: { label: string; value: string; flag?: string; sub?: boolean; muted?: boolean }) {
+interface RowProps {
+  label: string;
+  value: string;
+  flag?: string;
+  sub?: boolean;
+  muted?: boolean;
+  /** The value is an instruction, not a number. */
+  hint?: boolean;
+}
+
+function Row({ label, value, flag, sub = false, muted = false, hint = false }: RowProps) {
   return (
-    <div className={`row${sub ? " sub" : ""}${muted ? " muted" : ""}`}>
+    <div className={`row${sub ? " sub" : ""}${muted ? " muted" : ""}${hint ? " hint" : ""}`}>
       <dt>{label}</dt>
       <dd>
         {flag && <span className="flag" title={flagTitles[flag]}>{flag}</span>}

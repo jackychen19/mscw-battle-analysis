@@ -20,6 +20,7 @@ const base: Snapshot = {
   nextLevelMs: null,
   expApproximate: false,
   mesoPossibleUndercount: false,
+  mesoTotal: null,
 };
 
 export const idleSnapshot: Snapshot = base;
@@ -39,6 +40,7 @@ export const recordingSnapshot: Snapshot = {
   mesoGained: 3_412,
   mesoPerMin: 271,
   mesoPerMinRecent: 288,
+  mesoTotal: 545_818,
   nextLevelMs: 386 * MIN,
 };
 
@@ -58,6 +60,7 @@ export const stoppedSnapshot: Snapshot = {
   mesoGained: 18_934,
   mesoPerMin: 309,
   mesoPerMinRecent: 322,
+  mesoTotal: 561_340,
   nextLevelMs: 101 * MIN,
 };
 
