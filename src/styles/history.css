@@ -142,7 +142,8 @@ html.history-window body {
   gap: 8px;
 }
 
-.history-monster-form label {
+.history .history-monster-form label {
+  margin: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -151,8 +152,12 @@ html.history-window body {
 }
 
 .history .history-monster-form input {
+  box-sizing: border-box;
   width: 170px;
-  padding: 4px 7px;
+  height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  outline: none;
   border: 1px solid #5c636c;
   border-radius: 6px;
   background: #1c2025;
@@ -161,12 +166,21 @@ html.history-window body {
   cursor: text;
 }
 
+.history .history-monster-form input:focus {
+  border-color: #8ab4ff;
+  box-shadow: 0 0 0 2px rgba(138, 180, 255, 0.35);
+}
+
 .history .history-monster-form .history-level-input {
   width: 44px;
 }
 
 .history-monster-form button {
-  padding: 4px 10px;
+  box-sizing: border-box;
+  height: 28px;
+  margin: 0;
+  padding: 0 12px;
+  line-height: 1;
   border: 1px solid #5c636c;
   border-radius: 6px;
   background: #3d444d;
