@@ -183,7 +183,7 @@ function Monsters({ map, monsters, edited, onEdit, onUndo }: MonstersProps) {
           title="Edit or remove"
           onClick={() => setEditing(editing === m ? null : m)}
         >
-          {m.name} Lv. {m.level}
+          Lv. {m.level} {m.name}
         </button>
       ))}
       {monsters.length === 0 && <span className="history-muted">None left</span>}
@@ -233,12 +233,12 @@ function MonsterForm({ monster, onSave, onRemove, onCancel }: MonsterFormProps) 
       onKeyDown={(e) => e.key === "Escape" && onCancel()}
     >
       <label>
-        Name
-        <input value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={30} />
-      </label>
-      <label>
         Lv.
         <input className="history-level-input" value={level} onChange={(e) => setLevel(e.target.value)} inputMode="numeric" maxLength={3} />
+      </label>
+      <label>
+        Name
+        <input value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={30} />
       </label>
       <button type="submit" disabled={!valid}>
         Save
