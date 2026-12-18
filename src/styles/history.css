@@ -245,8 +245,26 @@ html.history-window body {
 
 .history th:first-child,
 .history td:first-child {
-  padding-left: 0;
+  padding-left: 8px;
   text-align: left;
+}
+
+.history th:last-child,
+.history td:last-child {
+  padding-right: 8px;
+}
+
+.history tbody tr:hover td {
+  background: #2a3037;
+  color: #fff;
+}
+
+.history tbody tr:hover td:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.history tbody tr:hover td:last-child {
+  border-radius: 0 6px 6px 0;
 }
 
 .history .history-parties {
