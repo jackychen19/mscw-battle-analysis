@@ -176,3 +176,31 @@ fn inventory_totals_count_rises_from_the_first_reading() {
     let snap = sim.snap();
     assert_eq!((snap.meso_gained, snap.meso_total), (2_594 + 1_500, Some(541_500)));
 }
+
+#[test]
+fn a_misread_total_adds_nothing() {
+    let mut sim = Sim::new();
+    sim.cmd(Command::Start);
+    let total = |sim: &mut Sim, n| sim.session.observe(sim.t, Observation::MesoTotal(n));
+    total(&mut sim, 511_300);
+    // Part of the number hidden for a moment, then read whole again: twice.
+    for _ in 0..2 {
+        total(&mut sim, 300);
+        total(&mut sim, 511_300);
+    }
+    total(&mut sim, 511_673);
+    assert_eq!(sim.snap().meso_gained, 373);
+    // A misread start, then the real total: counting starts from it.
+    let mut sim = Sim::new();
+    sim.cmd(Command::Start);
+    total(&mut sim, 1_300);
+    total(&mut sim, 511_300);
+    total(&mut sim, 511_400);
+    assert_eq!(sim.snap().meso_gained, 100);
+    // A small total still grows.
+    let mut sim = Sim::new();
+    sim.cmd(Command::Start);
+    total(&mut sim, 200);
+    total(&mut sim, 6_200);
+    assert_eq!(sim.snap().meso_gained, 6_000);
+}

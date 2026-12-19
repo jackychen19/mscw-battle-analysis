@@ -11,6 +11,11 @@ use super::record::{LevelUp, RECORD_VERSION, SessionRecord};
 use super::rolling::{DEFAULT_ROLLING_WINDOW_MS, Rolling, per_min};
 use super::snapshot::Snapshot;
 
+
+/// Rises in the meso total up to this always count, so a small total can grow;
+/// past it, only up to the total before (see [`Observation::MesoTotal`]).
+const MESO_JUMP: u64 = 10_000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionState {
@@ -216,8 +221,14 @@ impl Session {
             Observation::Party(size) => self.map_tracker.party(size, self.active_ms(t_ms), self.exp_gained),
             Observation::MesoTotal(total) => {
                 // Only rises count: spending (potions, say) isn't negative income.
+                // A rise beyond the whole last total (and a few kills' worth) is a
+                // misread on one side, part of the number hidden say: counting
+                // starts again from it instead.
                 if let Some(last) = self.meso_total {
-                    self.meso_gained += total.saturating_sub(last);
+                    let rise = total.saturating_sub(last);
+                    if rise <= last.max(MESO_JUMP) {
+                        self.meso_gained += rise;
+                    }
                 }
                 self.meso_total = Some(total);
             }

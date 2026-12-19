@@ -29,6 +29,9 @@ const SCENE_EVERY_SEEKING: u32 = 3;
 /// Reads of the meso total's place that find nothing before it's looked for
 /// again: the inventory was closed or moved.
 const MESO_MISSES: u32 = 3;
+/// Reads in a row that must agree on a new meso total: a misread digit, or
+/// part of the number hidden a moment, would count as income.
+const MESO_AGREE: u32 = 3;
 const MOCK_EVERY: Duration = Duration::from_millis(250);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -124,10 +127,11 @@ fn read_game_text(app: &tauri::AppHandle) {
     let mut last_party = None;
     let mut last_meso = None;
     // Where the meso total is while the inventory stays put, the reads there
-    // that found nothing since, and the last read not yet confirmed.
+    // that found nothing since, and the last read and how many reads in a row agree.
     let mut inventory: Option<battle_core::capture::RectPx> = None;
     let mut misses = 0;
     let mut unconfirmed = None;
+    let mut agreeing = 0;
     // Get that first read over with as soon as the game is open, before a session needs it.
     let mut warm = false;
     let mut tick = 0u32;
@@ -184,15 +188,15 @@ fn read_game_text(app: &tauri::AppHandle) {
         match capture::read_meso(reader.as_mut(), &crop) {
             Ok(Some(total)) => {
                 misses = 0;
-                // A misread digit would count as income: taken once two reads agree.
-                if unconfirmed == Some(total) {
+                agreeing = if unconfirmed == Some(total) { agreeing + 1 } else { 1 };
+                unconfirmed = Some(total);
+                if agreeing >= MESO_AGREE {
                     if Some(total) != last_meso {
                         eprintln!("[meso] {total}");
                         last_meso = Some(total);
                     }
                     state.lock().unwrap().on_meso_total(total);
                 }
-                unconfirmed = Some(total);
             }
             Ok(None) => {
                 misses += 1;
