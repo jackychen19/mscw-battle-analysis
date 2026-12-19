@@ -11,6 +11,11 @@ use super::record::{LevelUp, RECORD_VERSION, SessionRecord};
 use super::rolling::{DEFAULT_ROLLING_WINDOW_MS, Rolling, per_min};
 use super::snapshot::Snapshot;
 
+
+/// Rises in the meso total up to this always count, so a small total can grow;
+/// past it, only up to the total before (see [`Observation::MesoTotal`]).
+const MESO_JUMP: u64 = 10_000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionState {
@@ -42,6 +47,8 @@ pub enum Observation {
     Monsters(Vec<Monster>),
     /// How many are in the party, 1 for solo. Read with the monsters.
     Party(u32),
+    /// The meso total the item inventory shows, while it's open.
+    MesoTotal(u64),
     /// Menu, tooltip, loading screen… Skipped, never treated as zero.
     Unreadable,
 }
@@ -98,6 +105,9 @@ pub struct Session {
     meso_gained: u64,
     exp_approximate: bool,
     meso_possible_undercount: bool,
+    /// The last meso total read off the inventory. Kept over pauses: there's
+    /// no telling when between two readings mesos came in.
+    meso_total: Option<u64>,
 
     active_before_ms: u64,
     segment_start_ms: Option<u64>,
@@ -129,6 +139,7 @@ impl Session {
             meso_gained: 0,
             exp_approximate: false,
             meso_possible_undercount: false,
+            meso_total: None,
             active_before_ms: 0,
             segment_start_ms: None,
             paused_before_ms: 0,
@@ -208,6 +219,19 @@ impl Session {
             Observation::Map(map) => self.map_tracker.feed(map, self.active_ms(t_ms), self.exp_gained),
             Observation::Monsters(monsters) => self.map_tracker.see(monsters),
             Observation::Party(size) => self.map_tracker.party(size, self.active_ms(t_ms), self.exp_gained),
+            Observation::MesoTotal(total) => {
+                // Only rises count: spending (potions, say) isn't negative income.
+                // A rise beyond the whole last total (and a few kills' worth) is a
+                // misread on one side, part of the number hidden say: counting
+                // starts again from it instead.
+                if let Some(last) = self.meso_total {
+                    let rise = total.saturating_sub(last);
+                    if rise <= last.max(MESO_JUMP) {
+                        self.meso_gained += rise;
+                    }
+                }
+                self.meso_total = Some(total);
+            }
             Observation::Unreadable => {}
         }
         self.rolling.record(self.active_ms(t_ms), self.exp_gained, self.meso_gained);
@@ -230,7 +254,7 @@ impl Session {
             exp_by_minute: self.exp_by_minute.clone(),
             exp_approximate: self.exp_approximate,
             maps: self.map_tracker.finish(self.active_before_ms, self.exp_gained),
-            meso_gained: Some(self.meso_gained),
+            meso_gained: self.meso_total.map(|_| self.meso_gained),
         })
     }
 
@@ -278,6 +302,7 @@ impl Session {
             next_level_ms,
             exp_approximate: self.exp_approximate,
             meso_possible_undercount: self.meso_possible_undercount,
+            meso_total: self.meso_total,
         }
     }
 

@@ -17,10 +17,21 @@ use live::Capturer;
 
 /// EXP region capture rate (~2 fps).
 const CAPTURE_EVERY: Duration = Duration::from_millis(500);
-/// How often the map's name is read while recording.
-const MAP_EVERY: Duration = Duration::from_secs(3);
-/// Monsters are looked for on every Nth map read: it takes about a second.
-const MONSTERS_EVERY: u32 = 2;
+/// The text-reading thread's beat: the meso total, once found, is read on each.
+const TEXT_TICK: Duration = Duration::from_secs(1);
+/// The map's name is read every this many ticks while recording.
+const MAP_EVERY: u32 = 3;
+/// The whole window (monsters, party, the inventory's place) is read every
+/// this many ticks: it takes about a second. More often while the item
+/// inventory hasn't been found, so opening it shows soon.
+const SCENE_EVERY: u32 = 6;
+const SCENE_EVERY_SEEKING: u32 = 3;
+/// Reads of the meso total's place that find nothing before it's looked for
+/// again: the inventory was closed or moved.
+const MESO_MISSES: u32 = 3;
+/// Reads in a row that must agree on a new meso total: a misread digit, or
+/// part of the number hidden a moment, would count as income.
+const MESO_AGREE: u32 = 3;
 const MOCK_EVERY: Duration = Duration::from_millis(250);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -40,6 +51,8 @@ pub fn run() {
             commands::delete_session,
             commands::edit_monster,
             commands::undo_monster_edits,
+            commands::edit_session,
+            commands::rename_map,
             commands::open_calibration,
             commands::setup_status,
             commands::request_permission,
@@ -101,52 +114,99 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
-/// Reads the map's name, the monsters being fought and the party's size while recording. On its own thread and outside both
-/// locks, since the first read can take over a minute (macOS prepares its
-/// text model) and must not hold up EXP.
+/// Reads the map's name, the monsters being fought, the party's size and the
+/// meso total (with the item inventory open) while recording. On its own
+/// thread and outside both locks, since the first read can take over a minute
+/// (macOS prepares its text model) and must not hold up EXP.
 fn read_game_text(app: &tauri::AppHandle) {
     let Some(mut reader) = capture::text_reader() else { return };
     let state = app.state::<Mutex<AppState>>();
     let cap = app.state::<Mutex<Capturer>>();
+    let recording = || state.lock().unwrap().recording();
     let mut last = None;
     let mut last_party = None;
+    let mut last_meso = None;
+    // Where the meso total is while the inventory stays put, the reads there
+    // that found nothing since, and the last read and how many reads in a row agree.
+    let mut inventory: Option<battle_core::capture::RectPx> = None;
+    let mut misses = 0;
+    let mut unconfirmed = None;
+    let mut agreeing = 0;
     // Get that first read over with as soon as the game is open, before a session needs it.
     let mut warm = false;
-    let mut reads = 0u32;
+    let mut tick = 0u32;
     loop {
-        thread::sleep(MAP_EVERY);
-        if warm && !state.lock().unwrap().recording() {
+        thread::sleep(TEXT_TICK);
+        tick = tick.wrapping_add(1);
+        let map_tick = tick.is_multiple_of(MAP_EVERY);
+        if !recording() && (warm || !map_tick) {
+            (inventory, unconfirmed) = (None, None);
             continue;
         }
-        let Some(frame) = cap.lock().unwrap().map_name_frame() else { continue };
-        let text = reader.read_text(&frame).unwrap_or_else(|e| {
-            eprintln!("[map] {e}");
-            Vec::new()
-        });
-        warm |= !text.is_empty();
-        let map = pick_map_name(&text);
-        if map != last {
-            eprintln!("[map] {map:?}");
-            last.clone_from(&map);
-        }
-        state.lock().unwrap().on_map(map);
 
-        reads = reads.wrapping_add(1);
-        if !reads.is_multiple_of(MONSTERS_EVERY) || !state.lock().unwrap().recording() {
-            continue;
-        }
-        let Some((frame, scale)) = cap.lock().unwrap().window_frame() else { continue };
-        match capture::read_scene(reader.as_mut(), &frame, scale) {
-            Ok(scene) => {
-                if Some(scene.party) != last_party {
-                    eprintln!("[party] {}", scene.party);
-                    last_party = Some(scene.party);
-                }
-                let mut state = state.lock().unwrap();
-                state.on_monsters(scene.monsters);
-                state.on_party(scene.party);
+        if map_tick {
+            let Some(frame) = cap.lock().unwrap().map_name_frame() else { continue };
+            let text = reader.read_text(&frame).unwrap_or_else(|e| {
+                eprintln!("[map] {e}");
+                Vec::new()
+            });
+            warm |= !text.is_empty();
+            let map = pick_map_name(&text);
+            if map != last {
+                eprintln!("[map] {map:?}");
+                last.clone_from(&map);
             }
-            Err(e) => eprintln!("[monsters] {e}"),
+            state.lock().unwrap().on_map(map);
+            if !recording() {
+                continue;
+            }
+        }
+
+        let scene_every = if inventory.is_some() { SCENE_EVERY } else { SCENE_EVERY_SEEKING };
+        if tick.is_multiple_of(scene_every) {
+            let Some((frame, scale)) = cap.lock().unwrap().window_frame() else { continue };
+            match capture::read_scene(reader.as_mut(), &frame, scale) {
+                Ok(scene) => {
+                    if Some(scene.party) != last_party {
+                        eprintln!("[party] {}", scene.party);
+                        last_party = Some(scene.party);
+                    }
+                    let mut state = state.lock().unwrap();
+                    state.on_monsters(scene.monsters);
+                    state.on_party(scene.party);
+                    if scene.inventory.is_some() && scene.inventory != inventory {
+                        (inventory, misses, unconfirmed) = (scene.inventory, 0, None);
+                    }
+                }
+                Err(e) => eprintln!("[monsters] {e}"),
+            }
+        }
+
+        // The total, from its place alone: a small read, fast enough for every tick.
+        let Some(region) = inventory else { continue };
+        let Some(crop) = cap.lock().unwrap().window_part(region) else { continue };
+        match capture::read_meso(reader.as_mut(), &crop) {
+            Ok(Some(total)) => {
+                misses = 0;
+                agreeing = if unconfirmed == Some(total) { agreeing + 1 } else { 1 };
+                unconfirmed = Some(total);
+                if agreeing >= MESO_AGREE {
+                    if Some(total) != last_meso {
+                        eprintln!("[meso] {total}");
+                        last_meso = Some(total);
+                    }
+                    state.lock().unwrap().on_meso_total(total);
+                }
+            }
+            Ok(None) => {
+                misses += 1;
+                unconfirmed = None;
+                if misses >= MESO_MISSES {
+                    eprintln!("[meso] inventory closed or moved");
+                    inventory = None;
+                }
+            }
+            Err(e) => eprintln!("[meso] {e}"),
         }
     }
 }

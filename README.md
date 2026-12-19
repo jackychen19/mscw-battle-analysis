@@ -4,7 +4,7 @@ A small floating panel for **MapleStory Classic World** that tracks how much EXP
 
 > **Not affiliated with or endorsed by Nexon. Read-only screen capture; no game memory access or input automation. Use at your own risk.**
 
-> **Status:** early development. EXP tracking from live macOS capture works, with automatic calibration and a floating panel that stays over the fullscreen game (Milestone 4); mesos are on hold. See [Roadmap](#roadmap).
+> **Status:** early development. EXP tracking from live macOS capture works, with automatic calibration and a floating panel that stays over the fullscreen game (Milestone 4); mesos are read from the item inventory. See [Roadmap](#roadmap).
 
 ## What it tracks
 
@@ -12,7 +12,7 @@ A small floating panel for **MapleStory Classic World** that tracks how much EXP
 | --- | --- |
 | Battle duration | Recording time, excluding pauses |
 | EXP acquired, EXP / min | From the `EXP. 440,834 [38.43%]` line above the EXP bar, plus the level |
-| Mesos acquired, mesos / min | From `You have gained mesos (+15)` lines in the bottom-right notification stack |
+| Mesos acquired, mesos / min | From the meso total at the bottom of the item inventory, whenever it's open |
 | Last-5-minute rates | Rolling window over active time |
 | Time to next level | Remaining EXP ÷ current rate |
 
@@ -27,7 +27,7 @@ Battle Analysis reads **only the pixels of the game window**, the same way a scr
 1. While you're recording, it captures two small regions of the game window: the EXP text (about 2×/s) and the notification area (about 5×/s).
 2. The game draws its text in a small fixed pixel font, and Battle Analysis has that font built in. Instead of general OCR, each region is split into characters and each one is matched by its shape. A little blur, like a fullscreen game stretched to fit your display, doesn't get in the way.
 3. A reading only counts when it's self-consistent (EXP agrees with percent) and two consecutive frames agree. Frames that can't be read, such as menus, tooltips, the Cash Shop or loading screens, are skipped rather than treated as zero.
-4. Leveling up adds the rest of the old level plus the EXP into the new one. Dying (EXP going down) adds nothing. Each meso notification is counted once, including several identical `+15` lines in a row.
+4. Leveling up adds the rest of the old level plus the EXP into the new one. Dying (EXP going down) adds nothing. Mesos are counted from the first time you open the item inventory while recording: each time it's open again, any rise in the total is added. Spending (potions, say) isn't taken off. Until then the panel says *Open inventory*. It takes about 3–5 seconds to notice the inventory open; while it stays open, the total is read every second.
 
 **Privacy:** Frames are processed in memory and discarded. Nothing is saved to disk except your calibration, your session history (numbers, map names and monster names, see below), and small cropped text regions if you turn on the off-by-default debug mode. The app makes **no network connections**: fonts are bundled and everything stays on your machine.
 
@@ -74,9 +74,9 @@ When you stop a session, its numbers are saved as one small JSON file in the app
 - the maps you were on, with the time and EXP on each, and the names and levels of monsters fought there
 - how many were in your party (solo, 2 people, …), with the time and EXP in each party size
 
-Rates aren't stored, since they follow from these. Mesos are left empty while meso tracking is on hold. Sessions shorter than 10 seconds of active time, and sessions from the mock feed, aren't saved.
+Rates aren't stored, since they follow from these. Mesos are left empty if the inventory was never open. Sessions shorter than 10 seconds of active time, and sessions from the mock feed, aren't saved.
 
-To look back at them, click **Session history** on the panel while no session is running. It shows EXP per hour, overall, per map and per party size, counting only 5 minutes or more at a time. Until a map has that, its rate is projected from what there is and marked `~`. The `×` beside a session deletes it for good. Click a monster under a map to fix a misread name or level, or to remove it; **Undo changes** puts that map's list back as it was read. The fix also applies to sessions you record there later.
+To look back at them, click **Session history** on the panel while no session is running. It shows EXP per hour, overall, per map and per party size, counting only 5 minutes or more at a time. Until a map has that, its rate is projected from what there is and marked `~`. The `×` beside a session deletes it for good. Click a monster under a map to fix a misread name or level, or to remove it; **Undo changes** puts that map's list back as it was read. The fix also applies to sessions you record there later. **Rename** beside a map's title fixes its name in every session (renaming it to another map's name puts the two together). The ✎ beside a session moves it to another map or sets its party size.
 
 Party size comes from the party's HP bars (the small box of names and red bars shown while you're in a party) or from the party window's `PARTY LIST [2/6]`, whichever is on screen; with neither, you're solo. Each map's history shows EXP per hour for each party size. If **Display HP** is unticked in the party window and the window is closed, a party looks solo.
 

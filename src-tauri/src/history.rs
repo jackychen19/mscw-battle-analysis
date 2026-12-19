@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use battle_core::history::{main_map, main_party, pct_gained, Entry, MonsterEdit};
+use battle_core::history::{correct_session, main_map, main_party, pct_gained, rename_map, Entry, MonsterEdit};
 use battle_core::stats::MapName;
 use battle_core::stats::{ExpReading, MapStay, SessionRecord};
 use serde::{Deserialize, Serialize};
@@ -67,8 +67,8 @@ impl SavedSession {
             exp_by_minute: r.exp_by_minute,
             exp_approximate: r.exp_approximate,
             maps: r.maps,
-            // Meso tracking is on hold: not measured, rather than zero.
-            meso_gained: None,
+            // `None` when the inventory was never open: not measured, rather than zero.
+            meso_gained: r.meso_gained,
         }
     }
 }
@@ -117,6 +117,34 @@ pub fn undo_edits(dir: &Path, map: &MapName) -> Result<(), String> {
     let mut edits = load_edits(dir)?;
     edits.retain(|e| !e.map.same_place(map));
     save_edits(dir, &edits)
+}
+
+/// Corrects the session that started at `started_at` by hand: all its time
+/// on `map`, and in a party of `party`, where given.
+pub fn edit_session(dir: &Path, started_at: u64, map: Option<&MapName>, party: Option<u32>) -> Result<(), String> {
+    let path = path_of(dir, started_at);
+    let json = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let mut session: SavedSession = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+    correct_session(&mut session.maps, session.active_ms, session.exp_gained, map, party);
+    save(dir, &session).map(|_| ())
+}
+
+/// Renames the map at `from` (any spelling) to `to` in every session, and
+/// moves its monster corrections with it.
+pub fn rename_map_everywhere(dir: &Path, from: &MapName, to: &MapName) -> Result<(), String> {
+    for mut session in load(dir)? {
+        if rename_map(&mut session.maps, from, to) {
+            save(dir, &session)?;
+        }
+    }
+    let mut edits = load_edits(dir)?;
+    if edits.iter().any(|e| e.map.same_place(from)) {
+        for e in edits.iter_mut().filter(|e| e.map.same_place(from)) {
+            e.map.clone_from(to);
+        }
+        save_edits(dir, &edits)?;
+    }
+    Ok(())
 }
 
 /// Writes `session` to `<dir>/sessions/<startedAt>.json`.
@@ -186,7 +214,7 @@ mod tests {
             exp_by_minute: vec![650],
             exp_approximate: false,
             maps: Vec::new(),
-            meso_gained: Some(0),
+            meso_gained: Some(2_594),
         };
         let saved = SavedSession::new(r, |t| 1_760_000_000_000 + t);
         let json = serde_json::to_value(&saved).unwrap();
@@ -196,7 +224,7 @@ mod tests {
         assert_eq!(json["levelUps"][0]["toLevel"], 11);
         assert_eq!(json["end"]["pctHundredths"], 25);
         assert_eq!(json["expByMinute"][0], 650);
-        assert!(json["mesoGained"].is_null(), "on hold: not measured");
+        assert_eq!(json["mesoGained"], 2_594);
     }
 
     #[test]
@@ -274,5 +302,48 @@ mod tests {
         assert_eq!(entries.len(), 2);
         assert_eq!((entries[0].started_at, entries[0].exp_gained, entries[0].level), (1_760_000_000_000, 5_000, 30));
         assert!((entries[0].pct_gained.unwrap() - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn hand_corrections_are_saved_in_the_sessions() {
+        use battle_core::history::MonsterTag;
+        let dir = std::env::temp_dir().join(format!("battle-analysis-corrections-{}", std::process::id()));
+        let map = |name: &str| MapName { area: "Dungeon".into(), name: name.into() };
+        let session = |started_at, maps| SavedSession {
+            version: RECORD_VERSION,
+            started_at,
+            stopped_at: started_at + 600_000,
+            active_ms: 600_000,
+            paused_ms: 0,
+            exp_gained: 5_000,
+            start: ExpReading::new(30, 50_000, 5_000),
+            end: ExpReading::new(30, 55_000, 5_500),
+            level_ups: Vec::new(),
+            exp_by_minute: vec![500; 10],
+            exp_approximate: false,
+            maps,
+            meso_gained: Some(10),
+        };
+        let stay = |name: &str| MapStay { map: Some(map(name)), active_ms: 600_000, exp_gained: 5_000, monsters: Vec::new(), party: Some(1) };
+        save(&dir, &session(1, vec![stay("Deep Ant Tunnel !!")])).unwrap();
+        save(&dir, &session(2, vec![stay("Other")])).unwrap();
+        save(&dir, &session(3, Vec::new())).unwrap();
+        let tag = MonsterTag { name: "Evil Eye".into(), level: 27 };
+        add_edit(&dir, MonsterEdit { map: map("Deep Ant Tunnel II"), from: tag.clone(), to: None }).unwrap();
+
+        rename_map_everywhere(&dir, &map("Deep Ant Tunnel II"), &map("Deep Ant Tunnel 2")).unwrap();
+        edit_session(&dir, 2, None, Some(3)).unwrap();
+        edit_session(&dir, 3, Some(&map("Other")), None).unwrap();
+
+        let mut all = load(&dir).unwrap();
+        all.sort_by_key(|s| s.started_at);
+        let edits = load_edits(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(all[0].maps[0].map, Some(map("Deep Ant Tunnel 2")));
+        assert_eq!(edits[0].map, map("Deep Ant Tunnel 2"), "monster corrections follow the map");
+        assert_eq!((all[1].maps[0].map.clone(), all[1].maps[0].party), (Some(map("Other")), Some(3)));
+        assert_eq!(all[2].maps[0].map, Some(map("Other")));
+        assert_eq!(all[2].maps[0].active_ms, 600_000);
+        assert_eq!(all[2].meso_gained, Some(10), "the rest kept");
     }
 }

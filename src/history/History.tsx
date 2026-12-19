@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { deleteSession, editMonster, getHistory, undoMonsterEdits } from "../api";
+import { deleteSession, editMonster, editSession, getHistory, renameMap, undoMonsterEdits } from "../api";
 import { formatDate, formatInt, formatRoughDuration } from "../format";
 import type { HistoryData, MapName, Monster, MonsterTag, PartyRates, SessionGroup, SessionRow } from "../types";
 
@@ -11,6 +11,8 @@ const titleOf = (g: SessionGroup) => g.map?.name ?? "Map not recorded";
 /** `~` marks a projection from under 5 minutes. */
 const rate = (perHour: number | null, rough: boolean) => (perHour === null ? "—" : `${rough ? "~" : ""}${formatInt(perHour)}`);
 const partyName = (n: number | null) => (n === null ? "Not recorded" : n === 1 ? "Solo" : `${n} people`);
+/** Party sizes the game allows. */
+const PARTY_SIZES = [1, 2, 3, 4, 5, 6];
 
 export function History() {
   const [data, setData] = useState<HistoryData | null>(null);
@@ -46,13 +48,22 @@ export function History() {
   const onDelete = (startedAt: number) => update(deleteSession(startedAt), "Couldn't delete the session");
   const onEditMonster = (map: MapName, from: MonsterTag, to: MonsterTag | null) => update(editMonster(map, from, to), "Couldn't change the monster");
   const onUndoMonsters = (map: MapName) => update(undoMonsterEdits(map), "Couldn't undo the changes");
+  const onEditSession = (startedAt: number, map: MapName | null, party: number | null) =>
+    update(editSession(startedAt, map, party), "Couldn't change the session");
+  const onRenameMap = (from: MapName, to: MapName) => {
+    // Stay on the map under its new name.
+    setSelected(keyOfMap(to));
+    void update(renameMap(from, to), "Couldn't rename the map");
+  };
 
   if (data === null) return <div className="history">{error ? <div className="error">{error}</div> : "Loading…"}</div>;
 
   // Open on the best map, or on everything while no maps are recorded.
   const initial = data.maps.find((g) => g.map !== null);
   const key = selected ?? (initial ? keyOf(initial) : ALL);
-  const group = data.maps.find((g) => keyOf(g) === key);
+  // Gone (its last session deleted, or renamed into another map's spelling): the best map.
+  const group = data.maps.find((g) => keyOf(g) === key) ?? (key === ALL ? undefined : initial);
+  const knownMaps = data.maps.flatMap((g) => (g.map ? [g.map] : []));
 
   return (
     <div className="history">
@@ -69,6 +80,8 @@ export function History() {
             <GroupButton title="All sessions" group={data.all} active={!group} onClick={() => setSelected(ALL)} />
           </nav>
           <Details
+            // Forms left open don't follow to another map.
+            key={group ? keyOf(group) : ALL}
             title={group ? titleOf(group) : "All sessions"}
             group={group ?? data.all}
             showMaps={!group && data.maps.some((g) => g.map !== null)}
@@ -77,6 +90,9 @@ export function History() {
             onDelete={onDelete}
             onEditMonster={onEditMonster}
             onUndoMonsters={onUndoMonsters}
+            knownMaps={knownMaps}
+            onEditSession={onEditSession}
+            onRenameMap={onRenameMap}
           />
         </div>
       )}
@@ -105,9 +121,14 @@ interface DetailsProps {
   onDelete: (startedAt: number) => void;
   onEditMonster: (map: MapName, from: MonsterTag, to: MonsterTag | null) => void;
   onUndoMonsters: (map: MapName) => void;
+  knownMaps: MapName[];
+  onEditSession: (startedAt: number, map: MapName | null, party: number | null) => void;
+  onRenameMap: (from: MapName, to: MapName) => void;
 }
 
-function Details({ title, group, showMaps, showShort, onShowShort, onDelete, onEditMonster, onUndoMonsters }: DetailsProps) {
+function Details(props: DetailsProps) {
+  const { title, group, showMaps, showShort, onShowShort, onDelete, onEditMonster, onUndoMonsters, knownMaps, onEditSession, onRenameMap } = props;
+  const [renaming, setRenaming] = useState(false);
   const { projected } = group;
   const short = projected ? 0 : group.sessions.length - group.ratedCount;
   const rows = showShort || projected ? group.sessions : group.sessions.filter((s) => !s.short);
@@ -115,8 +136,25 @@ function Details({ title, group, showMaps, showShort, onShowShort, onDelete, onE
   const columns = 6 + (showMaps ? 1 : 0) + (showParty ? 1 : 0);
   return (
     <section className="history-box history-details">
-      <h2>{title}</h2>
+      <div className="history-title">
+        <h2>{title}</h2>
+        {group.map && !renaming && (
+          <button className="history-link" onClick={() => setRenaming(true)}>
+            Rename
+          </button>
+        )}
+      </div>
       {group.map && <div className="history-muted">{group.map.area}</div>}
+      {group.map && renaming && (
+        <MapForm
+          map={group.map}
+          onSave={(to) => {
+            setRenaming(false);
+            if (group.map && (to.area !== group.map.area || to.name !== group.map.name)) onRenameMap(group.map, to);
+          }}
+          onCancel={() => setRenaming(false)}
+        />
+      )}
       <dl className="history-totals">
         <Total label="EXP per hour" value={rate(group.expPerHour, projected)} />
         <Total label="Time recorded" value={formatRoughDuration(group.ratedMs)} />
@@ -142,7 +180,16 @@ function Details({ title, group, showMaps, showShort, onShowShort, onDelete, onE
           </thead>
           <tbody>
             {rows.map((s) => (
-              <Session key={s.startedAt} session={s} showMap={showMaps} showParty={showParty} columns={columns} onDelete={() => onDelete(s.startedAt)} />
+              <Session
+                key={s.startedAt}
+                session={s}
+                showMap={showMaps}
+                showParty={showParty}
+                columns={columns}
+                knownMaps={knownMaps}
+                onEdit={(map, party) => onEditSession(s.startedAt, map, party)}
+                onDelete={() => onDelete(s.startedAt)}
+              />
             ))}
           </tbody>
         </table>
@@ -223,7 +270,7 @@ function MonsterForm({ monster, onSave, onRemove, onCancel }: MonsterFormProps) 
   const valid = name.trim() !== "" && Number.isInteger(lv) && lv >= 1 && lv <= 200;
   return (
     <form
-      className="history-monster-form"
+      className="history-form"
       onSubmit={(e) => {
         e.preventDefault();
         if (valid) onSave({ name: name.trim().replace(/\s+/g, " "), level: lv });
@@ -247,6 +294,40 @@ function MonsterForm({ monster, onSave, onRemove, onCancel }: MonsterFormProps) 
       <button type="button" onClick={onCancel}>
         Cancel
       </button>
+    </form>
+  );
+}
+
+/** Renames a map (both lines of its name) in every session. */
+function MapForm({ map, onSave, onCancel }: { map: MapName; onSave: (to: MapName) => void; onCancel: () => void }) {
+  const [area, setArea] = useState(map.area);
+  const [name, setName] = useState(map.name);
+  const tidy = (t: string) => t.trim().replace(/\s+/g, " ");
+  const valid = tidy(area) !== "" && tidy(name) !== "";
+  return (
+    <form
+      className="history-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) onSave({ area: tidy(area), name: tidy(name) });
+      }}
+      onKeyDown={(e) => e.key === "Escape" && onCancel()}
+    >
+      <label>
+        Name
+        <input value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={40} />
+      </label>
+      <label>
+        Area
+        <input value={area} onChange={(e) => setArea(e.target.value)} maxLength={40} />
+      </label>
+      <button type="submit" disabled={!valid}>
+        Save
+      </button>
+      <button type="button" onClick={onCancel}>
+        Cancel
+      </button>
+      <span className="history-form-note">Renames it in every session. Give it the name of another map to put them together.</span>
     </form>
   );
 }
@@ -289,11 +370,31 @@ interface SessionProps {
   showMap: boolean;
   showParty: boolean;
   columns: number;
+  knownMaps: MapName[];
+  onEdit: (map: MapName | null, party: number | null) => void;
   onDelete: () => void;
 }
 
-function Session({ session: s, showMap, showParty, columns, onDelete }: SessionProps) {
+function Session({ session: s, showMap, showParty, columns, knownMaps, onEdit, onDelete }: SessionProps) {
   const [confirming, setConfirming] = useState(false);
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return (
+      <tr>
+        <td colSpan={columns}>
+          <SessionForm
+            session={s}
+            knownMaps={knownMaps}
+            onSave={(map, party) => {
+              setEditing(false);
+              if (map !== null || party !== null) onEdit(map, party);
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        </td>
+      </tr>
+    );
+  }
   if (confirming) {
     return (
       <tr>
@@ -323,11 +424,72 @@ function Session({ session: s, showMap, showParty, columns, onDelete }: SessionP
         {formatInt(s.expGained)}
       </td>
       <td>{rate(s.expPerHour, s.short)}</td>
-      <td>
+      <td className="history-actions">
+        <button className="history-edit" aria-label={`Edit the ${formatDate(s.startedAt)} session`} title="Edit map or party" onClick={() => setEditing(true)}>
+          ✎
+        </button>
         <button className="history-delete" aria-label={`Delete the ${formatDate(s.startedAt)} session`} title="Delete" onClick={() => setConfirming(true)}>
           ×
         </button>
       </td>
     </tr>
+  );
+}
+
+const KEEP = "keep";
+
+interface SessionFormProps {
+  session: SessionRow;
+  knownMaps: MapName[];
+  /** null: leave as it is. */
+  onSave: (map: MapName | null, party: number | null) => void;
+  onCancel: () => void;
+}
+
+/** Corrects a session's map (all its time moves there) and party size. */
+function SessionForm({ session: s, knownMaps, onSave, onCancel }: SessionFormProps) {
+  const [mapKey, setMapKey] = useState(KEEP);
+  const [party, setParty] = useState(KEEP);
+  return (
+    <form
+      className="history-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const map = knownMaps.find((m) => keyOfMap(m) === mapKey) ?? null;
+        onSave(map, party === KEEP ? null : Number(party));
+      }}
+      onKeyDown={(e) => e.key === "Escape" && onCancel()}
+    >
+      <span>{formatDate(s.startedAt)}</span>
+      <label>
+        Map
+        <select value={mapKey} onChange={(e) => setMapKey(e.target.value)} autoFocus>
+          <option value={KEEP}>{s.map ? `${s.map.name} (as is)` : "As is"}</option>
+          {knownMaps.map((m) => (
+            <option key={keyOfMap(m)} value={keyOfMap(m)}>
+              {m.name} · {m.area}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Party
+        <select value={party} onChange={(e) => setParty(e.target.value)}>
+          <option value={KEEP}>{s.party === null ? "As is" : `${partyName(s.party)} (as is)`}</option>
+          {PARTY_SIZES.map((n) => (
+            <option key={n} value={n}>
+              {partyName(n)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="submit" disabled={mapKey === KEEP && party === KEEP}>
+        Save
+      </button>
+      <button type="button" onClick={onCancel}>
+        Cancel
+      </button>
+      <span className="history-form-note">Applies to the whole session: a new map gets all of its time, and a new party size all of it. To fix a map&apos;s name everywhere, open the map and use Rename.</span>
+    </form>
   );
 }

@@ -8,7 +8,7 @@ use battle_core::calibration::{
     Calibration, EXP_CHARS, ExpFontLearner, Missing, NEEDED_SAMPLES, Regions, Sample, SampleError, WindowMatch,
     find_exp_text, find_game_window, find_level_near, find_regions, missing_chars, teach_sample,
 };
-use battle_core::capture::{CaptureError, Frame, FrameSource, RectPt, WindowInfo};
+use battle_core::capture::{CaptureError, Frame, FrameSource, RectPt, RectPx, WindowInfo};
 use battle_core::parse::{ExpReader, exp_line_with, map_name_region};
 use battle_core::stats::Observation;
 use serde::Serialize;
@@ -326,6 +326,15 @@ impl Capturer {
         self.ready()?;
         let (bounds, scale) = self.game.as_ref().map(|g| (g.bounds, g.scale))?;
         self.capture(RectPt { x: 0.0, y: 0.0, w: bounds.w, h: bounds.h }).ok().map(|f| (f, scale))
+    }
+
+    /// A part of the game window given in its pixels (as found in a
+    /// [`Self::window_frame`]). Same condition as [`Self::map_name_frame`].
+    pub fn window_part(&mut self, r: RectPx) -> Option<Frame> {
+        self.ready()?;
+        let scale = self.game.as_ref()?.scale;
+        let pt = |v: u32| f64::from(v) / scale;
+        self.capture(RectPt { x: pt(r.x), y: pt(r.y), w: pt(r.w), h: pt(r.h) }).ok()
     }
 
     fn on_error(&mut self, e: &CaptureError) {

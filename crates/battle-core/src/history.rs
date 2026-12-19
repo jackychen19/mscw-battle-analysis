@@ -279,6 +279,34 @@ pub fn summarize(mut entries: Vec<Entry>, edits: &[MonsterEdit]) -> History {
     History { all: group(None, entries), maps }
 }
 
+/// Renames the map at `from` (under any spelling of it) to `to` in a
+/// session's stays. Whether any was.
+pub fn rename_map(stays: &mut [MapStay], from: &MapName, to: &MapName) -> bool {
+    let mut renamed = false;
+    for m in stays.iter_mut().filter_map(|s| s.map.as_mut()).filter(|m| m.same_place(from)) {
+        m.clone_from(to);
+        renamed = true;
+    }
+    renamed
+}
+
+/// Corrects a whole session by hand: all its time on `map`, and in a party of
+/// `party`, where given. A session from before maps were read (no stays, its
+/// `active_ms` and `exp_gained` in none) gets one stay for all of it first.
+pub fn correct_session(stays: &mut Vec<MapStay>, active_ms: u64, exp_gained: u64, map: Option<&MapName>, party: Option<u32>) {
+    if stays.is_empty() {
+        stays.push(MapStay { map: None, active_ms, exp_gained, monsters: Vec::new(), party: None });
+    }
+    for s in stays.iter_mut() {
+        if let Some(map) = map {
+            s.map = Some(map.clone());
+        }
+        if party.is_some() {
+            s.party = party;
+        }
+    }
+}
+
 /// Gives each map one spelling everywhere (the one with the most time), and
 /// each session one stay per map.
 fn merge_spellings(entries: &mut [Entry]) {
@@ -583,5 +611,28 @@ mod tests {
     fn percent_gained_is_unknown_at_zero_percent() {
         let zero = ExpReading::new(30, 3, 0);
         assert_eq!(pct_gained(zero, zero, 3), None);
+    }
+
+    #[test]
+    fn corrects_maps_and_party_sizes_by_hand() {
+        let map = |name: &str| MapName { area: "Dungeon".into(), name: name.into() };
+        let stay = |m: Option<MapName>, party| MapStay { map: m, active_ms: 60_000, exp_gained: 100, monsters: Vec::new(), party };
+        let mut stays = vec![stay(Some(map("Deep Ant Tunnel !!")), Some(1)), stay(Some(map("Ant Tunnel I")), None), stay(None, Some(2))];
+        // Any spelling of the map, and only that map.
+        assert!(rename_map(&mut stays, &map("Deep Ant Tunnel II"), &map("Deep Ant Tunnel 2")));
+        assert_eq!(stays[0].map, Some(map("Deep Ant Tunnel 2")));
+        assert_eq!(stays[1].map, Some(map("Ant Tunnel I")));
+        assert!(!rename_map(&mut stays, &map("Somewhere Else"), &map("X")));
+
+        correct_session(&mut stays, 180_000, 300, None, Some(3));
+        assert!(stays.iter().all(|s| s.party == Some(3)));
+        assert_eq!(stays[2].map, None, "map left alone");
+        correct_session(&mut stays, 180_000, 300, Some(&map("Ant Tunnel I")), None);
+        assert!(stays.iter().all(|s| s.map == Some(map("Ant Tunnel I")) && s.party == Some(3)));
+
+        // Saved before maps were read: one stay for the whole session.
+        let mut old = Vec::new();
+        correct_session(&mut old, 600_000, 5_000, None, Some(2));
+        assert_eq!(old, vec![MapStay { map: None, active_ms: 600_000, exp_gained: 5_000, monsters: Vec::new(), party: Some(2) }]);
     }
 }

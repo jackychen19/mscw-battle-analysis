@@ -61,7 +61,7 @@ function group(map: MapName | null, sessions: SessionRow[]): SessionGroup {
   };
 }
 
-const transfer: MapName = { area: "Kerning City Subway", name: "Transfer Area" };
+let transfer: MapName = { area: "Kerning City Subway", name: "Transfer Area" };
 const other: MapName = { area: "Sample area", name: "Sample map" };
 let rows = [
   row(0.05, 14, 11_204, transfer, 2),
@@ -90,5 +90,20 @@ export function mockUndoMonsterEdits(map: MapName): HistoryData {
 
 export function mockDeleteSession(startedAt: number): HistoryData {
   rows = rows.filter((r) => r.startedAt !== startedAt);
+  return mockHistory();
+}
+
+export function mockEditSession(startedAt: number, map: MapName | null, party: number | null): HistoryData {
+  const known = map && [transfer, other].find((m) => m.name === map.name && m.area === map.area);
+  rows = rows.map((r) => (r.startedAt === startedAt ? { ...r, map: known ?? map ?? r.map, party: party ?? r.party } : r));
+  return mockHistory();
+}
+
+export function mockRenameMap(from: MapName, to: MapName): HistoryData {
+  if (from.name !== transfer.name) return mockHistory();
+  const old = transfer;
+  transfer = to;
+  rows = rows.map((r) => (r.map === old ? { ...r, map: to } : r));
+  edits = edits.map((e) => (e.map === old ? { ...e, map: to } : e));
   return mockHistory();
 }

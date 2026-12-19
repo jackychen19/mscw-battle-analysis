@@ -185,4 +185,34 @@ mod tests {
         let map = pick_map_name(&boxes).unwrap_or_else(|| panic!("{boxes:?}"));
         assert_eq!((map.area.as_str(), map.name.as_str()), ("Kerning City Subway", "Transfer Area"));
     }
+
+    #[test]
+    #[ignore = "macOS may take over a minute to prepare its text model"]
+    fn reads_the_meso_total_off_the_inventory() {
+        use battle_core::capture::RectPx;
+        use battle_core::parse::{inventory_title, meso_region, pick_meso};
+        let frame = load_png("native-06/inventory.png");
+        let whole = RectPx { x: 0, y: 0, w: frame.width, h: frame.height };
+        let boxes = VisionReader.read_text(&frame).unwrap();
+        println!("{boxes:?}");
+        let title = inventory_title(&[(whole, boxes)]).expect("title");
+        let region = meso_region(title, frame.width, frame.height, 2.0);
+        let crop = frame.crop(region);
+        let text = VisionReader.read_text(&crop).unwrap();
+        println!("{text:?}");
+        assert_eq!(pick_meso(&text, &crop), Some(542_406));
+        // Faded, as the game draws a window it isn't using: halfway to dark.
+        let mut faded = frame.clone();
+        for (i, v) in faded.rgba.iter_mut().enumerate() {
+            if i % 4 != 3 {
+                *v = (u16::from(*v) * 55 / 100 + 20) as u8;
+            }
+        }
+        let boxes = VisionReader.read_text(&faded).unwrap();
+        let title = inventory_title(&[(whole, boxes)]).expect("faded title");
+        let crop = faded.crop(meso_region(title, faded.width, faded.height, 2.0));
+        let text = VisionReader.read_text(&crop).unwrap();
+        println!("faded {text:?}");
+        assert_eq!(pick_meso(&text, &crop), Some(542_406));
+    }
 }

@@ -186,6 +186,12 @@ html.in-tauri body {
   color: var(--sub);
 }
 
+.row.hint dd {
+  color: var(--caption);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .flag {
   margin-right: 3px;
   color: var(--caption);
