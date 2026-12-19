@@ -80,6 +80,8 @@ export function History() {
             <GroupButton title="All sessions" group={data.all} active={!group} onClick={() => setSelected(ALL)} />
           </nav>
           <Details
+            // Forms left open don't follow to another map.
+            key={group ? keyOf(group) : ALL}
             title={group ? titleOf(group) : "All sessions"}
             group={group ?? data.all}
             showMaps={!group && data.maps.some((g) => g.map !== null)}
@@ -145,7 +147,6 @@ function Details(props: DetailsProps) {
       {group.map && <div className="history-muted">{group.map.area}</div>}
       {group.map && renaming && (
         <MapForm
-          key={keyOfMap(group.map)}
           map={group.map}
           onSave={(to) => {
             setRenaming(false);
