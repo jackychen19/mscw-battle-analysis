@@ -27,7 +27,7 @@ fn count_clip(name: &str) -> Option<Vec<(u32, u64)>> {
         session.observe(t_ms, Observation::Stack(stack));
         let now = session.snapshot(t_ms).meso_gained;
         if now != total {
-            events.push((i, now - total));
+            events.push((i, (now - total) as u64));
             total = now;
         }
     }

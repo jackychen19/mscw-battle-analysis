@@ -30,7 +30,7 @@ pub struct SessionRecord {
     /// Active time and EXP per map; adds up to the totals above.
     pub maps: Vec<MapStay>,
     /// `None` while meso tracking is on hold.
-    pub meso_gained: Option<u64>,
+    pub meso_gained: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

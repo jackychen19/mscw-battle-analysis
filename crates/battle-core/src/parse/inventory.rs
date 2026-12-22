@@ -35,13 +35,23 @@ pub fn meso_region(title: RectPx, width: u32, height: u32, scale: f64) -> RectPx
 /// number drawn dark on a plain lighter ground, the box being white, or grey
 /// when the window is faded. Item counts are white on the slots, so they
 /// never are.
-pub fn pick_meso(text: &[TextBox], crop: &Frame) -> Option<u64> {
+/// Also where in `crop` it was read, for [`meso_line`].
+pub fn pick_meso(text: &[TextBox], crop: &Frame) -> Option<(u64, TextBox)> {
     numbers(text)
         .into_iter()
         .filter_map(|b| Some((meso_amount(&b.text)?, b)))
         .filter(|(_, b)| dark_on_plain(crop, b))
         .max_by(|(_, a), (_, b)| a.y.total_cmp(&b.y))
-        .map(|(n, _)| n)
+}
+
+/// Just the line of `region` (a [`meso_region`]) the total was read on, at
+/// `found` within it, a line's height above and below to spare: a small read,
+/// quick enough to repeat often while the inventory stays put.
+pub fn meso_line(region: RectPx, found: &TextBox) -> RectPx {
+    let h = found.h.max(1.0);
+    let top = (found.y - h).max(0.0) as u32;
+    let y = region.y + top.min(region.h);
+    RectPx { x: region.x, y, w: region.w, h: ((h * 3.0) as u32).min(region.y + region.h - y) }
 }
 
 /// Marks read between groups of digits: `542·406`.
@@ -184,5 +194,15 @@ mod tests {
         assert!(!dark_on_plain(&box_of(40, 255, None), &b));
         // Nothing drawn.
         assert!(!dark_on_plain(&box_of(255, 255, None), &b));
+    }
+
+    #[test]
+    fn narrows_to_the_line_of_the_total() {
+        let region = RectPx { x: 100, y: 50, w: 520, h: 680 };
+        let found = TextBox { text: "511,300".into(), x: 300.0, y: 600.0, w: 120.0, h: 24.0 };
+        assert_eq!(meso_line(region, &found), RectPx { x: 100, y: 626, w: 520, h: 72 });
+        // Near the bottom: cut at the region's edge.
+        let low = TextBox { y: 670.0, ..found };
+        assert_eq!(meso_line(region, &low), RectPx { x: 100, y: 696, w: 520, h: 34 });
     }
 }

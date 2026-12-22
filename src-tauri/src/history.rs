@@ -36,7 +36,8 @@ pub struct SavedSession {
     /// Missing from sessions saved before maps were read.
     #[serde(default)]
     pub maps: Vec<MapStay>,
-    pub meso_gained: Option<u64>,
+    /// The meso total at the end less at the start; below zero if more was spent.
+    pub meso_gained: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]

@@ -200,7 +200,14 @@ mod tests {
         let crop = frame.crop(region);
         let text = VisionReader.read_text(&crop).unwrap();
         println!("{text:?}");
-        assert_eq!(pick_meso(&text, &crop), Some(542_406));
+        let (total, found) = pick_meso(&text, &crop).expect("total");
+        assert_eq!(total, 542_406);
+        // Then just its line, as read while the inventory stays open.
+        let line = frame.crop(battle_core::parse::meso_line(region, &found));
+        let t = std::time::Instant::now();
+        let text = VisionReader.read_text(&line).unwrap();
+        println!("line {}x{} read in {:?}", line.width, line.height, t.elapsed());
+        assert_eq!(pick_meso(&text, &line).map(|(n, _)| n), Some(542_406));
         // Faded, as the game draws a window it isn't using: halfway to dark.
         let mut faded = frame.clone();
         for (i, v) in faded.rgba.iter_mut().enumerate() {
@@ -213,6 +220,6 @@ mod tests {
         let crop = faded.crop(meso_region(title, faded.width, faded.height, 2.0));
         let text = VisionReader.read_text(&crop).unwrap();
         println!("faded {text:?}");
-        assert_eq!(pick_meso(&text, &crop), Some(542_406));
+        assert_eq!(pick_meso(&text, &crop).map(|(n, _)| n), Some(542_406));
     }
 }

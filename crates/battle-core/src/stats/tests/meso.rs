@@ -108,7 +108,7 @@ fn long_pickup_sequence_counts_each_line_once() {
         }
         sim.stack(&screen);
     }
-    assert_eq!(sim.snap().meso_gained, pickups.iter().sum::<u64>());
+    assert_eq!(sim.snap().meso_gained, pickups.iter().sum::<u64>() as i64);
 }
 
 #[test]
@@ -162,39 +162,55 @@ fn unknown_line_already_on_screen_at_start_is_never_counted() {
 }
 
 #[test]
-fn inventory_totals_count_rises_from_the_first_reading() {
+fn inventory_mesos_are_the_total_now_less_at_the_start() {
     let mut sim = Sim::new();
     sim.cmd(Command::Start);
     let total = |sim: &mut Sim, n| sim.session.observe(sim.t, Observation::MesoTotal(n));
     assert_eq!(sim.snap().meso_total, None);
-    total(&mut sim, 542_406); // where counting starts
+    total(&mut sim, 542_406); // what the session starts with
     assert_eq!(sim.snap().meso_gained, 0);
     total(&mut sim, 545_000);
     total(&mut sim, 545_000); // still open, nothing new
-    total(&mut sim, 540_000); // bought potions: not taken off
+    total(&mut sim, 540_000); // bought potions: taken off
     total(&mut sim, 541_500);
     let snap = sim.snap();
-    assert_eq!((snap.meso_gained, snap.meso_total), (2_594 + 1_500, Some(541_500)));
+    assert_eq!((snap.meso_gained, snap.meso_total), (541_500 - 542_406, Some(541_500)));
+    sim.advance(60_000);
+    total(&mut sim, 552_406);
+    let snap = sim.snap();
+    assert_eq!(snap.meso_gained, 10_000);
+    assert!((snap.meso_per_min - 10_000.0).abs() < 1.0, "{}", snap.meso_per_min);
 }
 
 #[test]
-fn a_misread_total_adds_nothing() {
+fn a_misread_total_never_shows() {
     let mut sim = Sim::new();
     sim.cmd(Command::Start);
     let total = |sim: &mut Sim, n| sim.session.observe(sim.t, Observation::MesoTotal(n));
     total(&mut sim, 511_300);
-    // Part of the number hidden for a moment, then read whole again: twice.
+    // Part of the number hidden a few reads, then read whole again: twice.
     for _ in 0..2 {
-        total(&mut sim, 300);
+        for _ in 0..5 {
+            total(&mut sim, 300);
+        }
+        assert_eq!(sim.snap().meso_total, Some(511_300));
         total(&mut sim, 511_300);
     }
     total(&mut sim, 511_673);
     assert_eq!(sim.snap().meso_gained, 373);
-    // A misread start, then the real total: counting starts from it.
+    // A big purchase that holds is spending.
+    for _ in 0..6 {
+        total(&mut sim, 200_000);
+    }
+    assert_eq!(sim.snap().meso_gained, 200_000 - 511_300);
+
+    // A misread start, then the real total: the start moves up with it.
     let mut sim = Sim::new();
     sim.cmd(Command::Start);
     total(&mut sim, 1_300);
-    total(&mut sim, 511_300);
+    for _ in 0..6 {
+        total(&mut sim, 511_300);
+    }
     total(&mut sim, 511_400);
     assert_eq!(sim.snap().meso_gained, 100);
     // A small total still grows.

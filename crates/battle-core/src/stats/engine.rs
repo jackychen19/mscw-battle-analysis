@@ -8,13 +8,15 @@ use super::map_track::{MapName, MapTracker, Monster};
 use super::meso_track::{DEFAULT_FRESHNESS_TOLERANCE, MesoTracker};
 use super::reading::{ExpReading, Line};
 use super::record::{LevelUp, RECORD_VERSION, SessionRecord};
-use super::rolling::{DEFAULT_ROLLING_WINDOW_MS, Rolling, per_min};
+use super::rolling::{DEFAULT_ROLLING_WINDOW_MS, Rolling, per_min, per_min_signed};
 use super::snapshot::Snapshot;
 
 
-/// Rises in the meso total up to this always count, so a small total can grow;
-/// past it, only up to the total before (see [`Observation::MesoTotal`]).
+/// A change in the meso total of more than half of it, and more than this, is
+/// likely a misread (part of the number hidden a moment): held until read
+/// [`MESO_HOLD_READS`] times in a row (see [`Observation::MesoTotal`]).
 const MESO_JUMP: u64 = 10_000;
+const MESO_HOLD_READS: u32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -102,12 +104,19 @@ pub struct Session {
     exp_needs_baseline: bool,
 
     exp_gained: u64,
-    meso_gained: u64,
+    /// Mesos from the notification stack (mock feed), or the inventory's total
+    /// now less [`Self::meso_start`]: spending takes it down, even below zero.
+    meso_gained: i64,
     exp_approximate: bool,
     meso_possible_undercount: bool,
     /// The last meso total read off the inventory. Kept over pauses: there's
     /// no telling when between two readings mesos came in.
     meso_total: Option<u64>,
+    /// The first meso total read: what the session started with. Moved up by
+    /// a sudden rise that held, which is a misread start rather than income.
+    meso_start: Option<u64>,
+    /// A sudden change not taken yet, and how many reads in a row gave it.
+    meso_held: Option<(u64, u32)>,
 
     active_before_ms: u64,
     segment_start_ms: Option<u64>,
@@ -140,6 +149,8 @@ impl Session {
             exp_approximate: false,
             meso_possible_undercount: false,
             meso_total: None,
+            meso_start: None,
+            meso_held: None,
             active_before_ms: 0,
             segment_start_ms: None,
             paused_before_ms: 0,
@@ -213,29 +224,47 @@ impl Session {
             }
             Observation::Stack(lines) => {
                 let update = self.meso_tracker.feed(&lines);
-                self.meso_gained += update.meso;
+                self.meso_gained += update.meso as i64;
                 self.meso_possible_undercount |= update.possible_overflow;
             }
             Observation::Map(map) => self.map_tracker.feed(map, self.active_ms(t_ms), self.exp_gained),
             Observation::Monsters(monsters) => self.map_tracker.see(monsters),
             Observation::Party(size) => self.map_tracker.party(size, self.active_ms(t_ms), self.exp_gained),
-            Observation::MesoTotal(total) => {
-                // Only rises count: spending (potions, say) isn't negative income.
-                // A rise beyond the whole last total (and a few kills' worth) is a
-                // misread on one side, part of the number hidden say: counting
-                // starts again from it instead.
-                if let Some(last) = self.meso_total {
-                    let rise = total.saturating_sub(last);
-                    if rise <= last.max(MESO_JUMP) {
-                        self.meso_gained += rise;
-                    }
-                }
-                self.meso_total = Some(total);
-            }
+            Observation::MesoTotal(total) => self.meso_total_read(total),
             Observation::Unreadable => {}
         }
         self.rolling.record(self.active_ms(t_ms), self.exp_gained, self.meso_gained);
         self.track_minutes(t_ms);
+    }
+
+    /// Mesos gained are the total now less the total at the start. A sudden
+    /// change (over half the total, and over [`MESO_JUMP`]) is held until it
+    /// reads the same [`MESO_HOLD_READS`] times, so a misread moment never
+    /// shows. Once it holds, a fall is spending; a rise is the start having
+    /// been misread, since a few seconds' kills never double the total, so the
+    /// start moves up with it.
+    fn meso_total_read(&mut self, total: u64) {
+        let (Some(last), Some(start)) = (self.meso_total, self.meso_start) else {
+            (self.meso_start, self.meso_total) = (Some(total), Some(total));
+            return;
+        };
+        let change = total.abs_diff(last);
+        if change > MESO_JUMP && change * 2 > last {
+            let reads = match self.meso_held {
+                Some((held, n)) if held == total => n + 1,
+                _ => 1,
+            };
+            if reads < MESO_HOLD_READS {
+                self.meso_held = Some((total, reads));
+                return;
+            }
+            if total > last {
+                self.meso_start = Some(start + (total - last));
+            }
+        }
+        self.meso_held = None;
+        self.meso_total = Some(total);
+        self.meso_gained = total as i64 - self.meso_start.unwrap_or(total) as i64;
     }
 
     /// The finished session for history; `None` until it's stopped, or if no
@@ -297,7 +326,7 @@ impl Session {
             exp_per_min_recent: exp_recent,
             pct_per_min,
             meso_gained: self.meso_gained,
-            meso_per_min: per_min(self.meso_gained, duration_ms),
+            meso_per_min: per_min_signed(self.meso_gained, duration_ms),
             meso_per_min_recent: meso_recent,
             next_level_ms,
             exp_approximate: self.exp_approximate,

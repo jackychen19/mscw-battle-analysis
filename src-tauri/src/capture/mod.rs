@@ -1,7 +1,7 @@
 //! Per-OS [`FrameSource`] implementations. Only macOS for now; other
 //! platforms get a stub that finds no windows.
 
-use battle_core::capture::{Frame, FrameSource, TextReader};
+use battle_core::capture::{Frame, FrameSource, TextBox, TextReader};
 use battle_core::capture::RectPx;
 use battle_core::parse::{count_party_bars, find_monsters, inventory_title, meso_region, monster_tiles, party_list_size, pick_meso};
 use battle_core::stats::Monster;
@@ -51,8 +51,9 @@ pub fn read_scene(reader: &mut dyn TextReader, frame: &Frame, scale: f64) -> Res
     Ok(Scene { monsters: find_monsters(&tiles, scale), party, inventory })
 }
 
-/// The meso total in a capture of a [`meso_region`], if it's there.
-pub fn read_meso(reader: &mut dyn TextReader, crop: &Frame) -> Result<Option<u64>, String> {
+/// The meso total in a capture of a [`meso_region`], if it's there, and where
+/// in the capture it was read.
+pub fn read_meso(reader: &mut dyn TextReader, crop: &Frame) -> Result<Option<(u64, TextBox)>, String> {
     Ok(pick_meso(&reader.read_text(crop)?, crop))
 }
 

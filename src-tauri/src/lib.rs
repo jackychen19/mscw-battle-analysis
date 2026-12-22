@@ -9,7 +9,8 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-use battle_core::parse::pick_map_name;
+use battle_core::capture::RectPx;
+use battle_core::parse::{meso_line, pick_map_name};
 use tauri::Manager;
 
 use commands::AppState;
@@ -18,20 +19,21 @@ use live::Capturer;
 /// EXP region capture rate (~2 fps).
 const CAPTURE_EVERY: Duration = Duration::from_millis(500);
 /// The text-reading thread's beat: the meso total, once found, is read on each.
-const TEXT_TICK: Duration = Duration::from_secs(1);
-/// The map's name is read every this many ticks while recording.
-const MAP_EVERY: u32 = 3;
+const TEXT_TICK: Duration = Duration::from_millis(500);
+/// The map's name is read every this many ticks while recording (3 s).
+const MAP_EVERY: u32 = 6;
 /// The whole window (monsters, party, the inventory's place) is read every
-/// this many ticks: it takes about a second. More often while the item
-/// inventory hasn't been found, so opening it shows soon.
-const SCENE_EVERY: u32 = 6;
-const SCENE_EVERY_SEEKING: u32 = 3;
+/// this many ticks (6 s): it takes about a second. Every 2 s while the item
+/// inventory hasn't been found, and right at the start, so the total the
+/// session starts with is read at once.
+const SCENE_EVERY: u32 = 12;
+const SCENE_EVERY_SEEKING: u32 = 4;
 /// Reads of the meso total's place that find nothing before it's looked for
 /// again: the inventory was closed or moved.
-const MESO_MISSES: u32 = 3;
-/// Reads in a row that must agree on a new meso total: a misread digit, or
-/// part of the number hidden a moment, would count as income.
-const MESO_AGREE: u32 = 3;
+const MESO_MISSES: u32 = 4;
+/// Reads in a row that must agree on a new meso total, against a misread
+/// digit. (The session holds back sudden big changes itself.)
+const MESO_AGREE: u32 = 2;
 const MOCK_EVERY: Duration = Duration::from_millis(250);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -126,20 +128,26 @@ fn read_game_text(app: &tauri::AppHandle) {
     let mut last = None;
     let mut last_party = None;
     let mut last_meso = None;
-    // Where the meso total is while the inventory stays put, the reads there
-    // that found nothing since, and the last read and how many reads in a row agree.
-    let mut inventory: Option<battle_core::capture::RectPx> = None;
+    // Where the meso total is while the inventory stays put (narrowed to its
+    // line once read there), the reads there that found nothing since, and the
+    // last read and how many reads in a row agree.
+    let mut inventory: Option<(RectPx, bool)> = None;
     let mut misses = 0;
     let mut unconfirmed = None;
     let mut agreeing = 0;
     // Get that first read over with as soon as the game is open, before a session needs it.
     let mut warm = false;
+    let mut was_recording = false;
     let mut tick = 0u32;
     loop {
         thread::sleep(TEXT_TICK);
         tick = tick.wrapping_add(1);
         let map_tick = tick.is_multiple_of(MAP_EVERY);
-        if !recording() && (warm || !map_tick) {
+        let now_recording = recording();
+        // Just started: look for the inventory at once.
+        let started = now_recording && !was_recording;
+        was_recording = now_recording;
+        if !now_recording && (warm || !map_tick) {
             (inventory, unconfirmed) = (None, None);
             continue;
         }
@@ -163,7 +171,7 @@ fn read_game_text(app: &tauri::AppHandle) {
         }
 
         let scene_every = if inventory.is_some() { SCENE_EVERY } else { SCENE_EVERY_SEEKING };
-        if tick.is_multiple_of(scene_every) {
+        if started || tick.is_multiple_of(scene_every) {
             let Some((frame, scale)) = cap.lock().unwrap().window_frame() else { continue };
             match capture::read_scene(reader.as_mut(), &frame, scale) {
                 Ok(scene) => {
@@ -174,8 +182,12 @@ fn read_game_text(app: &tauri::AppHandle) {
                     let mut state = state.lock().unwrap();
                     state.on_monsters(scene.monsters);
                     state.on_party(scene.party);
-                    if scene.inventory.is_some() && scene.inventory != inventory {
-                        (inventory, misses, unconfirmed) = (scene.inventory, 0, None);
+                    // Found anew, or moved off the line being read.
+                    if let Some(region) = scene.inventory {
+                        let inside = inventory.is_some_and(|(line, _)| within(line, region));
+                        if !inside {
+                            (inventory, misses, unconfirmed) = (Some((region, false)), 0, None);
+                        }
                     }
                 }
                 Err(e) => eprintln!("[monsters] {e}"),
@@ -183,11 +195,14 @@ fn read_game_text(app: &tauri::AppHandle) {
         }
 
         // The total, from its place alone: a small read, fast enough for every tick.
-        let Some(region) = inventory else { continue };
+        let Some((region, narrowed)) = inventory else { continue };
         let Some(crop) = cap.lock().unwrap().window_part(region) else { continue };
         match capture::read_meso(reader.as_mut(), &crop) {
-            Ok(Some(total)) => {
+            Ok(Some((total, found))) => {
                 misses = 0;
+                if !narrowed {
+                    inventory = Some((meso_line(region, &found), true));
+                }
                 agreeing = if unconfirmed == Some(total) { agreeing + 1 } else { 1 };
                 unconfirmed = Some(total);
                 if agreeing >= MESO_AGREE {
@@ -209,4 +224,9 @@ fn read_game_text(app: &tauri::AppHandle) {
             Err(e) => eprintln!("[meso] {e}"),
         }
     }
+}
+
+/// `inner` lies within `outer`.
+fn within(inner: RectPx, outer: RectPx) -> bool {
+    inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h
 }
