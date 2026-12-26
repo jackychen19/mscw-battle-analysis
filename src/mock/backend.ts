@@ -56,6 +56,9 @@ export const mockBackend: Backend = {
       case "stop":
         current = { ...current, state: "stopped" };
         break;
+      case "discard":
+        current = { ...idleSnapshot };
+        break;
       case "new":
         lastSession = current;
         current = { ...recordingSnapshot, durationMs: 0, expGained: 0, mesoGained: 0 };

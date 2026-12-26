@@ -48,8 +48,8 @@ export function History() {
   const onDelete = (startedAt: number) => update(deleteSession(startedAt), "Couldn't delete the session");
   const onEditMonster = (map: MapName, from: MonsterTag, to: MonsterTag | null) => update(editMonster(map, from, to), "Couldn't change the monster");
   const onUndoMonsters = (map: MapName) => update(undoMonsterEdits(map), "Couldn't undo the changes");
-  const onEditSession = (startedAt: number, map: MapName | null, party: number | null) =>
-    update(editSession(startedAt, map, party), "Couldn't change the session");
+  const onEditSession = (startedAt: number, map: MapName | null, party: number | null, note: string | null) =>
+    update(editSession(startedAt, map, party, note), "Couldn't change the session");
   const onRenameMap = (from: MapName, to: MapName) => {
     // Stay on the map under its new name.
     setSelected(keyOfMap(to));
@@ -122,7 +122,7 @@ interface DetailsProps {
   onEditMonster: (map: MapName, from: MonsterTag, to: MonsterTag | null) => void;
   onUndoMonsters: (map: MapName) => void;
   knownMaps: MapName[];
-  onEditSession: (startedAt: number, map: MapName | null, party: number | null) => void;
+  onEditSession: (startedAt: number, map: MapName | null, party: number | null, note: string | null) => void;
   onRenameMap: (from: MapName, to: MapName) => void;
 }
 
@@ -187,7 +187,7 @@ function Details(props: DetailsProps) {
                 showParty={showParty}
                 columns={columns}
                 knownMaps={knownMaps}
-                onEdit={(map, party) => onEditSession(s.startedAt, map, party)}
+                onEdit={(map, party, note) => onEditSession(s.startedAt, map, party, note)}
                 onDelete={() => onDelete(s.startedAt)}
               />
             ))}
@@ -371,7 +371,7 @@ interface SessionProps {
   showParty: boolean;
   columns: number;
   knownMaps: MapName[];
-  onEdit: (map: MapName | null, party: number | null) => void;
+  onEdit: (map: MapName | null, party: number | null, note: string | null) => void;
   onDelete: () => void;
 }
 
@@ -385,9 +385,9 @@ function Session({ session: s, showMap, showParty, columns, knownMaps, onEdit, o
           <SessionForm
             session={s}
             knownMaps={knownMaps}
-            onSave={(map, party) => {
+            onSave={(map, party, note) => {
               setEditing(false);
-              if (map !== null || party !== null) onEdit(map, party);
+              if (map !== null || party !== null || note !== null) onEdit(map, party, note);
             }}
             onCancel={() => setEditing(false)}
           />
@@ -412,7 +412,7 @@ function Session({ session: s, showMap, showParty, columns, knownMaps, onEdit, o
       </tr>
     );
   }
-  return (
+  const row = (
     <tr className={s.short ? "history-short" : undefined}>
       <td>{formatDate(s.startedAt)}</td>
       {showMap && <td>{s.map?.name ?? "—"}</td>}
@@ -434,6 +434,15 @@ function Session({ session: s, showMap, showParty, columns, knownMaps, onEdit, o
       </td>
     </tr>
   );
+  if (!s.note) return row;
+  return (
+    <>
+      {row}
+      <tr className="history-note-row">
+        <td colSpan={columns}>{s.note}</td>
+      </tr>
+    </>
+  );
 }
 
 const KEEP = "keep";
@@ -442,7 +451,7 @@ interface SessionFormProps {
   session: SessionRow;
   knownMaps: MapName[];
   /** null: leave as it is. */
-  onSave: (map: MapName | null, party: number | null) => void;
+  onSave: (map: MapName | null, party: number | null, note: string | null) => void;
   onCancel: () => void;
 }
 
@@ -450,13 +459,15 @@ interface SessionFormProps {
 function SessionForm({ session: s, knownMaps, onSave, onCancel }: SessionFormProps) {
   const [mapKey, setMapKey] = useState(KEEP);
   const [party, setParty] = useState(KEEP);
+  const [note, setNote] = useState(s.note ?? "");
+  const noteChanged = note.trim() !== (s.note ?? "");
   return (
     <form
       className="history-form"
       onSubmit={(e) => {
         e.preventDefault();
         const map = knownMaps.find((m) => keyOfMap(m) === mapKey) ?? null;
-        onSave(map, party === KEEP ? null : Number(party));
+        onSave(map, party === KEEP ? null : Number(party), noteChanged ? note.trim() : null);
       }}
       onKeyDown={(e) => e.key === "Escape" && onCancel()}
     >
@@ -483,13 +494,17 @@ function SessionForm({ session: s, knownMaps, onSave, onCancel }: SessionFormPro
           ))}
         </select>
       </label>
-      <button type="submit" disabled={mapKey === KEEP && party === KEEP}>
+      <label className="history-note-field">
+        Note
+        <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Gear, buffs, who you partied with…" />
+      </label>
+      <button type="submit" disabled={mapKey === KEEP && party === KEEP && !noteChanged}>
         Save
       </button>
       <button type="button" onClick={onCancel}>
         Cancel
       </button>
-      <span className="history-form-note">Applies to the whole session: a new map gets all of its time, and a new party size all of it. To fix a map&apos;s name everywhere, open the map and use Rename.</span>
+      <span className="history-form-note">A new map or party size applies to the whole session. To fix a map&apos;s name everywhere, open the map and use Rename.</span>
     </form>
   );
 }

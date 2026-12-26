@@ -15,6 +15,7 @@ function row(daysAgo: number, minutes: number, expGained: number, map: MapName |
     approximate: false,
     map,
     party,
+    note: null,
     expPerHour: (expGained / activeMs) * HOUR,
     short: minutes < 5,
   };
@@ -93,9 +94,9 @@ export function mockDeleteSession(startedAt: number): HistoryData {
   return mockHistory();
 }
 
-export function mockEditSession(startedAt: number, map: MapName | null, party: number | null): HistoryData {
+export function mockEditSession(startedAt: number, map: MapName | null, party: number | null, note: string | null): HistoryData {
   const known = map && [transfer, other].find((m) => m.name === map.name && m.area === map.area);
-  rows = rows.map((r) => (r.startedAt === startedAt ? { ...r, map: known ?? map ?? r.map, party: party ?? r.party } : r));
+  rows = rows.map((r) => (r.startedAt === startedAt ? { ...r, map: known ?? map ?? r.map, party: party ?? r.party, note: note === null ? r.note : note.trim() || null } : r));
   return mockHistory();
 }
 

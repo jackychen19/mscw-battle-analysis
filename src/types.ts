@@ -134,6 +134,8 @@ export interface SessionRow {
   map: MapName | null;
   /** Party size most of the session was spent in, 1 for solo; null when not recorded. */
   party: number | null;
+  /** Written by hand. */
+  note: string | null;
   expPerHour: number | null;
   /** Under 5 minutes: the rate is a projection from little time. */
   short: boolean;
@@ -175,4 +177,4 @@ export interface HistoryData {
   maps: SessionGroup[];
 }
 
-export type SessionCommand = "start" | "pause" | "resume" | "stop" | "new";
+export type SessionCommand = "start" | "pause" | "resume" | "stop" | "new" | "discard";
