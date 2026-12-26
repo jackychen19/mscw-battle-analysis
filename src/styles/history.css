@@ -415,3 +415,30 @@ html.history-window body {
   margin: 0;
   accent-color: var(--progress-fill);
 }
+
+/* A session's note, on its own line under it; the two highlight as one. */
+.history .history-note-row td {
+  padding-top: 0;
+  color: var(--caption);
+  font-size: 12px;
+  font-style: italic;
+  white-space: pre-wrap;
+}
+
+.history tbody tr:has(+ .history-note-row) td {
+  padding-bottom: 2px;
+}
+
+.history tbody tr:hover + .history-note-row td,
+.history tbody tr:has(+ .history-note-row:hover) td {
+  background: #2a3037;
+}
+
+.history .history-form .history-note-field {
+  flex: 1 1 100%;
+}
+
+.history .history-form .history-note-field input {
+  flex: 1;
+  width: auto;
+}

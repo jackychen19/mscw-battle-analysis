@@ -30,6 +30,9 @@ pub struct AppState {
     capture: CaptureStatus,
     /// Paused by us because the game window went away.
     auto_paused: bool,
+    /// When the stopped session saved to history started, so discarding it
+    /// can delete it.
+    saved: Option<u64>,
 }
 
 /// What the panel renders.
@@ -58,6 +61,7 @@ impl AppState {
             feed: mock.then(MockFeed::new),
             capture: CaptureStatus { permission: capture::permission(), game: None, calibrated: false, learning: None },
             auto_paused: false,
+            saved: None,
         }
     }
 
@@ -67,14 +71,18 @@ impl AppState {
 
     /// Saves the stopped session to history. Mock-feed sessions and ones
     /// under 10 s of active time aren't saved.
-    fn save_session(&self) {
+    fn save_session(&mut self) {
+        self.saved = None;
         let (Some(dir), Some(record), None) = (&self.history_dir, self.session.record(), &self.feed) else { return };
         if !history::worth_saving(&record) {
             return;
         }
         let saved = SavedSession::new(record, |t| self.origin_unix_ms + t);
         match history::save(dir, &saved) {
-            Ok(path) => eprintln!("[history] saved {}", path.display()),
+            Ok(path) => {
+                eprintln!("[history] saved {}", path.display());
+                self.saved = Some(saved.started_at);
+            }
             Err(e) => eprintln!("[history] couldn't save the session: {e}"),
         }
     }
@@ -143,6 +151,24 @@ impl AppState {
         self.session.observe(t, Observation::Party(size));
     }
 
+    /// Throws the session away: unsaved if it's still going, deleted from
+    /// history if it was stopped (and saved). Back to idle, showing the
+    /// session before it.
+    fn discard(&mut self) -> Result<(), String> {
+        if self.session.state() == SessionState::Idle {
+            return Err("no session to discard".into());
+        }
+        if let (SessionState::Stopped, Some(dir), Some(started_at)) = (self.session.state(), &self.history_dir, self.saved) {
+            history::delete(dir, started_at)?;
+            eprintln!("[history] discarded {started_at}");
+        }
+        self.saved = None;
+        let t = self.now_ms();
+        self.session.apply(t, Command::Reset).map_err(|e| e.to_string())?;
+        self.auto_paused = false;
+        Ok(())
+    }
+
     fn apply(&mut self, command: Command) -> Result<(), String> {
         let t = self.now_ms();
         if command == Command::Reset && self.session.state() == SessionState::Stopped {
@@ -162,7 +188,8 @@ pub fn get_view(state: State<'_, Mutex<AppState>>) -> View {
     state.lock().unwrap().view()
 }
 
-/// `start` | `pause` | `resume` | `stop` | `new` (reset, then start).
+/// `start` | `pause` | `resume` | `stop` | `new` (reset, then start) |
+/// `discard` (throw the session away, unsaved or deleted).
 #[tauri::command]
 pub fn session_command(state: State<'_, Mutex<AppState>>, command: &str) -> Result<View, String> {
     let mut app = state.lock().unwrap();
@@ -175,6 +202,7 @@ pub fn session_command(state: State<'_, Mutex<AppState>>, command: &str) -> Resu
         "pause" => app.apply(Command::Pause)?,
         "resume" => app.apply(Command::Resume)?,
         "stop" => app.apply(Command::Stop)?,
+        "discard" => app.discard()?,
         "new" => {
             app.apply(Command::Reset)?;
             app.apply(Command::Start)?;
@@ -235,15 +263,21 @@ pub fn undo_monster_edits(state: State<'_, Mutex<AppState>>, map: MapName) -> Re
 /// Corrects a saved session by hand: all its time on `map`, and in a party of
 /// `party`, where given. Returns the history with it applied.
 #[tauri::command]
-pub fn edit_session(state: State<'_, Mutex<AppState>>, started_at: u64, map: Option<MapName>, party: Option<u32>) -> Result<History, String> {
+pub fn edit_session(state: State<'_, Mutex<AppState>>, started_at: u64, map: Option<MapName>, party: Option<u32>, note: Option<String>) -> Result<History, String> {
     let dir = history_dir(&state)?;
     let map = map.map(tidy_map).transpose()?;
     if party.is_some_and(|n| !(1..=MAX_PARTY).contains(&n)) {
         return Err(format!("a party has 1 to {MAX_PARTY} people"));
     }
-    history::edit_session(&dir, started_at, map.as_ref(), party)?;
+    if note.as_ref().is_some_and(|n| n.chars().count() > MAX_NOTE) {
+        return Err(format!("a note is at most {MAX_NOTE} characters"));
+    }
+    history::edit_session(&dir, started_at, map.as_ref(), party, note.as_deref())?;
     load_history(&dir)
 }
+
+/// The longest note a session takes.
+const MAX_NOTE: usize = 500;
 
 /// Renames a map in every session. Returns the history with it applied.
 #[tauri::command]

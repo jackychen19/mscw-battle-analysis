@@ -37,6 +37,8 @@ pub struct Entry {
     /// The party size most of the time was spent in, 1 for solo; `None` when
     /// that wasn't recorded.
     pub party: Option<u32>,
+    /// Written by hand in the history window.
+    pub note: Option<String>,
     /// The time and EXP per map. Empty for sessions from before maps were read.
     #[serde(skip)]
     pub stays: Vec<MapStay>,
@@ -75,6 +77,7 @@ impl Entry {
                     pct_gained: self.pct_of(exp_gained),
                     map: stays[0].map.clone(),
                     party: main_party(&stays),
+                    note: self.note.clone(),
                     stays,
                     ..*self
                 }
@@ -417,6 +420,7 @@ mod tests {
             approximate: false,
             map: map.map(|name| MapName { area: "Area".into(), name: name.into() }),
             party: None,
+            note: None,
             stays: Vec::new(),
         }
     }

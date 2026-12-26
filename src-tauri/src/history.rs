@@ -38,6 +38,9 @@ pub struct SavedSession {
     pub maps: Vec<MapStay>,
     /// The meso total at the end less at the start; below zero if more was spent.
     pub meso_gained: Option<i64>,
+    /// Written by hand in the history window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -70,6 +73,7 @@ impl SavedSession {
             maps: r.maps,
             // `None` when the inventory was never open: not measured, rather than zero.
             meso_gained: r.meso_gained,
+            note: None,
         }
     }
 }
@@ -122,11 +126,15 @@ pub fn undo_edits(dir: &Path, map: &MapName) -> Result<(), String> {
 
 /// Corrects the session that started at `started_at` by hand: all its time
 /// on `map`, and in a party of `party`, where given.
-pub fn edit_session(dir: &Path, started_at: u64, map: Option<&MapName>, party: Option<u32>) -> Result<(), String> {
+/// `note`, where given, replaces the note; empty removes it.
+pub fn edit_session(dir: &Path, started_at: u64, map: Option<&MapName>, party: Option<u32>, note: Option<&str>) -> Result<(), String> {
     let path = path_of(dir, started_at);
     let json = std::fs::read(&path).map_err(|e| e.to_string())?;
     let mut session: SavedSession = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
     correct_session(&mut session.maps, session.active_ms, session.exp_gained, map, party);
+    if let Some(note) = note {
+        session.note = Some(note.trim().to_owned()).filter(|n| !n.is_empty());
+    }
     save(dir, &session).map(|_| ())
 }
 
@@ -189,6 +197,7 @@ impl From<SavedSession> for Entry {
             approximate: s.exp_approximate,
             map: main_map(&s.maps),
             party: main_party(&s.maps),
+            note: s.note,
             stays: s.maps,
         }
     }
@@ -284,6 +293,7 @@ mod tests {
             exp_approximate: false,
             maps: Vec::new(),
             meso_gained: None,
+            note: None,
         };
         save(&dir, &saved).unwrap();
         std::fs::write(dir.join("sessions/broken.json"), "{").unwrap();
@@ -324,6 +334,7 @@ mod tests {
             exp_approximate: false,
             maps,
             meso_gained: Some(10),
+            note: None,
         };
         let stay = |name: &str| MapStay { map: Some(map(name)), active_ms: 600_000, exp_gained: 5_000, monsters: Vec::new(), party: Some(1) };
         save(&dir, &session(1, vec![stay("Deep Ant Tunnel !!")])).unwrap();
@@ -333,8 +344,8 @@ mod tests {
         add_edit(&dir, MonsterEdit { map: map("Deep Ant Tunnel II"), from: tag.clone(), to: None }).unwrap();
 
         rename_map_everywhere(&dir, &map("Deep Ant Tunnel II"), &map("Deep Ant Tunnel 2")).unwrap();
-        edit_session(&dir, 2, None, Some(3)).unwrap();
-        edit_session(&dir, 3, Some(&map("Other")), None).unwrap();
+        edit_session(&dir, 2, None, Some(3), Some("  with the guild ")).unwrap();
+        edit_session(&dir, 3, Some(&map("Other")), None, None).unwrap();
 
         let mut all = load(&dir).unwrap();
         all.sort_by_key(|s| s.started_at);
@@ -346,5 +357,7 @@ mod tests {
         assert_eq!(all[2].maps[0].map, Some(map("Other")));
         assert_eq!(all[2].maps[0].active_ms, 600_000);
         assert_eq!(all[2].meso_gained, Some(10), "the rest kept");
+        assert_eq!(all[1].note.as_deref(), Some("with the guild"));
+        assert_eq!(all[2].note, None);
     }
 }

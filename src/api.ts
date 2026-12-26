@@ -73,9 +73,9 @@ export async function undoMonsterEdits(map: MapName): Promise<HistoryData> {
   return inTauri ? invoke<HistoryData>("undo_monster_edits", { map }) : mockUndoMonsterEdits(map);
 }
 
-/** Puts all of a session's time on `map`, and in a party of `party`; null leaves either as it is. */
-export async function editSession(startedAt: number, map: MapName | null, party: number | null): Promise<HistoryData> {
-  return inTauri ? invoke<HistoryData>("edit_session", { startedAt, map, party }) : mockEditSession(startedAt, map, party);
+/** Puts all of a session's time on `map`, and in a party of `party`, and sets its note (empty removes it); null leaves any as it is. */
+export async function editSession(startedAt: number, map: MapName | null, party: number | null, note: string | null): Promise<HistoryData> {
+  return inTauri ? invoke<HistoryData>("edit_session", { startedAt, map, party, note }) : mockEditSession(startedAt, map, party, note);
 }
 
 /** Renames a map in every session. */
